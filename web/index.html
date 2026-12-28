@@ -1,0 +1,93 @@
+<!doctype html>
+<!--
+/**
+ * @copyright Tomda (https://www.tomda.top)
+ * @copyright UIED技术团队 (https://fsuied.com)
+ * @author UIED技术团队
+ * @createDate 2026-12-28
+ */
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' blob: data: file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<link rel="icon" href="data:,">
+<title>CursorFlock · AI 任务可视化</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 38 38" width="36" height="36" aria-hidden="true"><path fill="#b49aff" d="M2 3L26 12L15 16L11 27Z"/><path fill="#67e1ce" d="M18 19L36 25L27 28L24 36Z"/><path fill="#ff956b" d="M24 2L37 6L31 9L29 14Z"/></svg>CursorFlock</div>
+  <nav><button id="demo" aria-pressed="true"><i data-icon="movie"></i>流程演示</button><button id="live" aria-pressed="false"><i data-icon="signal"></i><span id="liveTab">实时任务</span></button></nav>
+  <div class="actions"><button id="guide" class="minor"><i data-icon="code"></i><span>接入指南</span></button><button id="import" class="primary"><i data-icon="upload"></i>导入图片</button></div>
+</header>
+<main>
+<section class="workspace">
+  <div id="stage">
+    <canvas id="screen" aria-label="鼠标群动画预览"></canvas>
+    <div class="tag" id="tag"><b></b><span>模拟演示</span></div>
+    <div class="tools">
+      <button title="切换画布背景" id="bg"><i data-icon="sun"></i></button>
+      <button title="专注模式 (F)" id="expand"><i data-icon="expand"></i></button>
+    </div>
+    <div class="file"><i data-icon="picture"></i><span id="filename"></span><small id="dimensions"></small></div>
+    <div id="onboard" hidden>
+      <div class="radio"><i data-icon="signal"></i></div>
+      <h2>等待 AI 任务</h2>
+      <p id="waiting">打开任务记录，即时跟随后台进度。</p>
+      <div class="center"><button class="primary" id="choose">连接任务文件</button><button class="secondary" id="vision" hidden>本机 AI 识别</button></div>
+      <button class="minor" id="how">如何让命令自动触发？</button>
+    </div>
+    <div id="drop" hidden>松开以导入图片或任务记录</div>
+  </div>
+  <div class="transport" id="bar">
+    <button class="play" id="play" title="播放 / 暂停 (空格)"><i data-icon="play"></i></button>
+    <button id="restart" title="从头播放"><i data-icon="replay"></i></button>
+    <select id="pace" hidden aria-label="回放方式" title="切换回放长度，保留完整记录">
+      <option value="real">原始计时</option><option value="guide">讲解节奏</option>
+      <option value="15">15 秒精华</option><option value="30">30 秒精华</option><option value="60">60 秒精华</option>
+    </select>
+    <time id="now">00:00</time><input type="range" id="seek" aria-label="播放位置" min="0" max="10000" step="1" value="0"><time id="end">00:20</time>
+    <select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+    <button id="loop" title="循环播放" aria-pressed="true"><i data-icon="loop"></i></button>
+  </div>
+  <div class="transport" id="events" hidden><i data-icon="signal"></i><span id="summary">尚未连接</span><button class="secondary" id="save" disabled>保存记录</button><button class="secondary" id="review" disabled>回放</button><button id="newtask" title="断开并新建任务"><i data-icon="plus"></i></button><button id="attach" title="打开任务文件"><i data-icon="folder"></i></button></div>
+</section>
+<aside>
+  <div class="flow">
+    <div class="headline"><h1 id="title">图片转 PSD</h1><output id="percent"></output></div>
+    <div class="meter"><div id="progress"></div></div>
+    <div id="steps"></div>
+    <div class="detail" id="detail"></div>
+    <div id="timing" hidden></div>
+  </div>
+  <section class="settings">
+    <div class="headline"><h2>鼠标群</h2><div class="counter"><button id="less" title="减少鼠标"><i data-icon="minus"></i></button><strong id="count"></strong><button id="more" title="增加鼠标"><i data-icon="plus"></i></button></div></div>
+    <div id="swatches"></div>
+    <label>任务标签<input type="checkbox" id="labels" checked></label>
+    <label>选区边框<input type="checkbox" id="boxes" checked></label>
+    <label>移动轨迹<input type="checkbox" id="trails" checked></label>
+  </section>
+  <footer><i data-icon="lock"></i><span id="privacy">图片仅在本机处理</span></footer>
+</aside>
+</main>
+<dialog id="help">
+  <div class="headline"><h2>接入 AI 任务</h2><button id="close" aria-label="关闭"><i data-icon="x"></i></button></div>
+  <p>本机播放器只接收工作流主动上报的事件。图片和坐标均可选，坐标基于原图左上角归一化到 0–1。</p>
+  <h3>01　用 Codex 记录任务</h3>
+  <p>在完整项目里双击「安装到Codex.command」。之后在新会话输入下方指令。</p>
+  <pre>用 $cursorflock 展示这次工作，在关键阶段更新，结束后给我回放记录。</pre>
+  <h3>02　从命令行启动</h3>
+  <p>在项目目录执行下方示例。Mac 版会自动打开任务，浏览器版可在「实时任务」里选择生成的文件。</p>
+  <pre>python3 examples/workflow.py</pre>
+  <h3>03　让你的工作流写入 .jsonl 文件</h3>
+  <pre id="example"></pre>
+  <p>每行一条 JSON，写完换行并刷新。进度可省略，只有收到 done 才显示完成。error 会停止任务并显示原因。已结束的记录可以回放。</p>
+  <div class="center"><button class="secondary" id="record">打开记录</button><button class="primary" id="copy">复制事件示例</button></div>
+</dialog>
+<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" id="imagefile" hidden>
+<input type="file" id="logfile" accept=".jsonl,.ndjson,.flock" hidden>
+<div id="toast" role="status" hidden></div>
+<script src="poster.js"></script><script src="timeline.js"></script><script src="render.js"></script><script src="app.js"></script>
+</body></html>

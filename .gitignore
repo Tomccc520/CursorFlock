@@ -1,0 +1,12 @@
+.build/
+dist/
+.DS_Store
+output/
+__pycache__/
+*.jsonl
+*.ndjson
+*.flock
+.env
+.env.*
+node_modules/
+*.pyc

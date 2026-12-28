@@ -1,0 +1,62 @@
+/**
+ * @copyright Tomda (https://www.tomda.top)
+ * @copyright UIED技术团队 (https://fsuied.com)
+ * @author UIED技术团队
+ * @createDate 2026-12-28
+ */
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import assert from 'node:assert/strict';
+import {readFile, mkdtemp, stat} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const timeline=createRequire(import.meta.url)(resolve('web/timeline.js'));
+const input=resolve('skills/cursorflock/scripts/bridge.py');
+const workspace=await mkdtemp(resolve('.build/test-mcp-'));
+const env={...process.env,CURSORFLOCK_TASK_DIR:workspace,CURSORFLOCK_NO_OPEN:'1'};
+/** 使用独立子进程模拟客户端在不同会话中重连。 */
+async function connect(){
+  const client=new Client({name:'cursorflock-integration',version:'1.0'});
+  await client.connect(new StdioClientTransport({command:'python3',args:[input,'--stdio'],env}));
+  return client;
+}
+/** 只将经过标准 SDK 校验的调用结果交给断言。 */
+async function invoke(client,name,args,fail=false){
+  const r=await client.callTool({name,arguments:args});
+  assert.equal(Boolean(r.isError),fail,r.content[0].text);
+  if(!fail)return JSON.parse(r.content[0].text);
+}
+const a=await connect(), b=await connect();
+try {
+  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open']);
+  await a.ping();
+  const left=await invoke(a,'flock_start',{title:'海报',steps:['分析','定位','复核'],image_path:resolve('examples/orange.jpg')});
+  const right=await invoke(b,'flock_start',{title:'另一任务',steps:['创建','输出']});
+  assert.notEqual(left.task_id,right.task_id);
+  assert.equal(left.player,'record_only');
+  assert.equal((await stat(left.record)).mode&0o777,0o600);
+  const id={task_id:left.task_id};
+  const point={id:'title',label:'标题',x:.2,y:.15,box:[.05,.08,.9,.19]};
+  await invoke(a,'flock_update',{...id,step:1,message:'定位',agents:[point],highlight:true});
+  const calls=Array.from({length:30},(_,i)=>invoke(i%2?a:b,'flock_update',{...id,step:1,message:'区域 '+i}));
+  await Promise.all(calls);
+  await a.close();
+  const recovered=await invoke(b,'flock_status',id);
+  assert.equal(recovered.events,32);assert.equal(recovered.progress,null);
+  assert.equal((await invoke(b,'flock_open',id)).player,'record_only');
+  await invoke(b,'flock_update',{...id,step:2,message:'复核结果',progress:92});
+  for(const change of [{step:0},{progress:1},{agents:[{...point,x:5}]},{agents:[{...point,box:[.2,.2,.9,.9]}]},
+    {agents:[point,point]},{image_path:resolve('README.md')},{task_id:'../a'},{other:1}])
+    await invoke(b,'flock_update',{...id,step:2,message:'无效',...change},true);
+  await invoke(b,'flock_finish',{task_id:right.task_id,outcome:'error',message:'主动停止'});
+  const report=JSON.parse(execFileSync('python3',[input,'flock_finish',JSON.stringify({...id,outcome:'done',message:'完成'})],{env,encoding:'utf8'}));
+  assert.equal(report.events,34);
+  await invoke(b,'flock_finish',{...id,outcome:'done',message:'重复'},true);
+  const l=timeline.read(await readFile(left.record,'utf8')),r=timeline.read(await readFile(right.record,'utf8'));
+  assert.equal(l.frames.length,34);assert.equal(l.frames.at(-1).type,'done');
+  assert.equal(l.frames.at(-1).agents[0].label,'标题');
+  assert.ok(l.frames.at(-1).image.startsWith('data:image/jpeg'));
+  assert.equal(r.frames.length,2);assert.equal(r.frames.at(-1).type,'error');
+  console.log('PASS',workspace,'双客户端、并发追加、断线、CLI 接力、实际播放器解析、错误状态与数据边界');
+} finally {await a.close();await b.close();}

@@ -1,0 +1,162 @@
+/**
+ * @copyright Tomda (https://www.tomda.top)
+ * @copyright UIED技术团队 (https://fsuied.com)
+ * @author UIED技术团队
+ * @createDate 2026-12-28
+ */
+
+'use strict';
+// 事件只携带数据。禁止从日志中加载网络地址、文件路径或脚本。
+const Timeline = (() => {
+  const maxBytes = 32 * 1024 * 1024;
+  const limit = 10000;
+  const demoSteps = ['分析画面','定位主体','提取文字','分离背景','组装图层'];
+  const hints = ['寻找画面中明暗变化明显的区域','沿着主体边缘标记选区','框选可能的标题和文案区域','检查背景、阴影和装饰区域','将各个选区归入图层，预览拆分过程'];
+  /** 将外部字段限制为短文本。 */
+  function clean(value, fallback = '', length = 80) {
+    return typeof value === 'string' && value.trim() ? value.trim().slice(0,length) : fallback;
+  }
+  /** 校验归一化位置，防止异常数值进入绘图循环。 */
+  function unit(value) { return Number.isFinite(value) && value >= 0 && value <= 1; }
+  /** 每个任务最多显示六个协作指针，ID 用于跨帧匹配。 */
+  function pointers(items) {
+    if (!Array.isArray(items) || items.length > 6) throw Error('agents 需要包含 0–6 个指针');
+    const seen = new Set();
+    return items.map((item,i) => {
+      const id = clean(item?.id, String(i), 40);
+      if (seen.has(id) || !unit(item?.x) || !unit(item?.y)) throw Error('指针 ID 重复或坐标无效');
+      seen.add(id);
+      const box = item.box;
+      if (box != null && (!Array.isArray(box) || box.length !== 4 || !box.every(unit) ||
+          box[2] <= 0 || box[3] <= 0 || box[0]+box[2]>1.00001 || box[1]+box[3]>1.00001)) throw Error('选区超出图片范围');
+      return {id, x:item.x, y:item.y, label:clean(item.label,'协作 '+(i+1),14),box};
+    });
+  }
+  /** 构造可供实时与回放共用的记录器。 */
+  function create() { return {frames:[],lines:[],bytes:0,started:0}; }
+  /** 原子地应用一条事件，异常记录不能改变前一个有效状态。 */
+  function append(log, event, now=Date.now()) {
+    const prev = log.frames.at(-1);
+    const type = event?.type;
+    if (!['start','progress','done','error'].includes(type)) throw Error('事件类型无效');
+    if (!prev && type !== 'start') throw Error('首条事件须为 start');
+    if (prev && (type === 'start' || prev.terminal)) throw Error('每个文件只支持一次任务');
+    const id = clean(event.taskId,prev?.id || 'local');
+    if (prev && id !== prev.id) throw Error('任务 ID 不匹配');
+    const steps = prev?.steps || event.steps || ['处理任务'];
+    if (!Array.isArray(steps) || !steps.length || steps.length>24 || steps.some(x=>!clean(x))) throw Error('步骤必须为 1–24 个名称');
+    const step = event.step ?? prev?.step ?? 0;
+    if (!Number.isInteger(step) || step < (prev?.step || 0) || step >= steps.length) throw Error('步骤序号无效或倒退');
+    const progress = type === 'done' ? 100 : event.progress ?? prev?.progress ?? null;
+    if (progress !== null && (!Number.isFinite(progress) || progress < (prev?.progress || 0) || progress > 100)) throw Error('进度无效或倒退');
+    const image = event.image ?? prev?.image;
+    if (event.image != null && (typeof image !== 'string' || image.length>12*1024*1024 ||
+       !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(image))) throw Error('仅接收内嵌 PNG、JPEG 或 WebP 预览');
+    const elapsed = now - (prev ? log.started : now);
+    const t = event.t ?? Math.max((prev?.t || 0) + (prev ? 1 : 0), elapsed);
+    if (!Number.isSafeInteger(t) || t < (prev?.t || 0) || t>86400000) throw Error('相对时间须为递增的毫秒数，最长 24 小时');
+    const agents = event.agents === undefined ? prev?.agents || [] : pointers(event.agents);
+    const terminal = type==='done' || type==='error';
+    const frame = {id, type, t, terminal, highlight:event.highlight===true, preview:event.image!=null,
+      steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
+      title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
+      message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
+    const line = JSON.stringify({...event,t});
+    const bytes = new TextEncoder().encode(line).length+1;
+    if (log.bytes+bytes>maxBytes || log.frames.length>=limit) throw Error('记录超出 32 MB 或 10000 条事件上限');
+    if (!prev) log.started=now-t;
+    log.bytes+=bytes; log.frames.push(frame); log.lines.push(line);
+    return frame;
+  }
+  /** 独立计算讲解时钟。保留每一条原始事件及其真实时间，不修改保存内容。 */
+  function playback(log, guided) {
+    if (!guided) return log;
+    let t = 0;
+    const frames = log.frames.map((frame,index) => {
+      const previous = log.frames[index-1];
+      if (previous) {
+        const nextPhase = frame.step !== previous.step || frame.terminal;
+        const gap = frame.t-previous.t;
+        t += Math.min(3500,Math.max(nextPhase ? 1650 : 0,gap));
+      }
+      return {...frame,t};
+    });
+    return {frames};
+  }
+  /** 短任务及长时间等待适合讲解节奏，普通记录默认原速。 */
+  function needsGuide(log) {
+    return log.frames.length > 1 && (log.frames.at(-1).t < 3000 ||
+      log.frames.some((frame,i)=>i>0 && frame.t-log.frames[i-1].t>10000));
+  }
+  /** 单个优先级内按原始顺序均匀取样，让长任务的首尾都有机会入选。 */
+  function sample(indices, slots) {
+    if(indices.length<=slots)return indices;
+    if(slots===1)return [indices[Math.floor(indices.length/2)]];
+    return Array.from({length:slots},(_,i)=>indices[Math.round(i*(indices.length-1)/(slots-1))]);
+  }
+  /** 仅选取已有事件。每段保留可读的停留时间，结束帧始终忠实呈现完成、失败或尚未结束。 */
+  function digest(log,seconds) {
+    if(![15,30,60].includes(seconds))throw Error('精华版时长无效');
+    const a=log.frames, duration=1000*seconds;
+    if(!a.length)return {frames:[],duration:0};
+    const chosen=new Set([0,a.length-1]), groups=[[],[],[],[]];
+    const limit=Math.floor(seconds/1.15);
+    for(let i=1;i<a.length-1;i++){
+      const f=a[i],prev=a[i-1];
+      const rank=f.highlight?0:f.step!==prev.step?1:f.preview?2:3;
+      groups[rank].push(i);
+    }
+    for(const group of groups){
+      if(chosen.size>=limit)break;
+      for(const i of sample(group,limit-chosen.size))chosen.add(i);
+    }
+    const frames=[...chosen].sort((a,b)=>a-b).map((i,order)=>({
+      ...a[i],sourceIndex:i,t:Math.floor(duration*order/chosen.size)
+    }));
+    return {frames,duration};
+  }
+  /** 对超过一分钟的工作自动提供 30 秒精华，原始计时仍然可以手动切回。 */
+  function defaultPace(log) {
+    if(log.frames.length>1 && log.frames.at(-1).t>60000)return '30';
+    return needsGuide(log)?'guide':'real';
+  }
+  /** 在固定的任务快照上选取回放方式，不改写或丢弃后台事件。 */
+  function reelFor(log,pace) {
+    if(isDigest(pace))return digest(log,Number(pace));
+    const frames=playback(log,pace==='guide').frames.map((f,i)=>({...f,sourceIndex:i}));
+    return {frames,duration:frames.length?frames.at(-1).t+1250:0};
+  }
+  /** 判断是否选择了精华时长。 */
+  function isDigest(pace){return ['15','30','60'].includes(pace);}
+  /** 按时间二分查找，不在事件之间插值进度。 */
+  function indexAt(log, time) {
+    let lo=0, hi=log.frames.length;
+    while (lo+1<hi) {
+      const mid=(lo+hi)>>1;
+      if (log.frames[mid].t<=time) lo=mid; else hi=mid;
+    }
+    return log.frames.length ? lo : -1;
+  }
+  /** 获取指定播放时间最近一条已发生的事件。 */
+  function at(log,time) {return log.frames[indexAt(log,time)];}
+  /** 将没有时间戳的历史文件按事件顺序排布，仅供回放。 */
+  function read(text) {
+    const log=create();
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let event;
+      try { event=JSON.parse(line); } catch { throw Error('第 '+(log.frames.length+1)+' 条记录不是有效 JSON'); }
+      append(log,event,(log.frames.at(-1)?.t ?? -1300)+1300);
+    }
+    if (!log.frames.length) throw Error('记录为空');
+    return log;
+  }
+  /** 演示时间线只影响动画，绝不向实时任务写入进度。 */
+  function demo(ms) {
+    const p=Math.min(1,ms/20000), step=Math.min(4,Math.floor(p*5));
+    return {type:p===1?'done':'demo',terminal:p===1,step,steps:demoSteps,title:'图片转 PSD',
+      message:p===1?'模拟演示结束，未生成 PSD 文件':hints[step],progress:Math.floor(p*100),agents:[]};
+  }
+  return {create,append,at,indexAt,read,demo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
+})();
+if (typeof module !== 'undefined') module.exports=Timeline;
