@@ -47,7 +47,7 @@ enum Recognition {
             ocr.reportCharacterBoxes = false
             try handler.perform([ocr])
             let items = (ocr.results ?? []).sorted { $0.boundingBox.height > $1.boundingBox.height }
-            for (i,item) in items.prefix(6-agents.count).enumerated() {
+            for (i,item) in items.prefix(64-agents.count).enumerated() {
                 if let a = agent(item.boundingBox,"text\(i)","文字 \(i+1)") { agents.append(a) }
             }
             send(["type":"progress","step":2,"message":"汇总检测到的文字与焦点区域","agents":agents])

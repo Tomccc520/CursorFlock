@@ -7,6 +7,23 @@
 - **只有脚本或 Skill**时，可通过同一份 bridge.py 的命令行逐步写入记录，无需启动长期进程。
 - **有模型进度回调**时，优先让生成端直接调用 Python 写入器。AI 只在主要节点汇报即可。没有回调的耗时调用在等待期间只显示最后已知状态，不模拟中间步骤。
 
+## 让 AI 选择展示方式
+
+已有成图时，告诉 AI「用 $cursorflock 开 40 个鼠标，从空白开始重建这张图，给我回放」。AI 只调用一次 `flock_rebuild`，传入授权图片的本机绝对路径和可选的 `cursor_count`。命令行也能直接试用，在项目根目录执行下面的命令。
+
+```sh
+python3 skills/cursorflock/scripts/bridge.py flock_rebuild "{\"image_path\":\"$PWD/examples/orange.jpg\",\"cursor_count\":40}"
+```
+
+工具返回 `record` 和打开请求状态，Mac 播放器会自动播放已完成的演示记录。在其他平台可把记录拖入 Web 版。`open_player=false` 只保存记录。12 秒是画面播放时长，文件中的原始耗时保持为零。没有生成 PSD，也没有读取模型的内部步骤。
+
+边工作边展示时，告诉 AI「用 $cursorflock 和 64 个鼠标记录这次设计，每次有新预览就重建，最后给我 30 秒精华」。AI 在 `flock_start` 传入 `effect="rebuild"` 和 `cursor_count=64`，有实际预览时用 `flock_update` 传入 `image_path`，验证结果后调用 `flock_finish`。完整的三步参数见 [Skill 调用示例](../skills/cursorflock/SKILL.md)。
+
+- 指针总数默认 24，可调到 1–64 个。播放器自动计算轨迹。鼠标数量不代表模型或并行任务数量。
+- `effect` 与 `cursor_count` 后续省略时沿用。仅在替换预览时传入新图，同图文字更新不会重启动画。每张新预览最多用 6 秒重建，新图到来立即切换，动画不阻塞 AI。
+- 有实际定位时直接传 `agents`，最多 64 个，优先显示真实选区。额外的辅助指针不写入记录。没有进度回调时只显示上次状态。可显式选择 `effect="track"` 关闭重建动画。
+- 从旧版升级时，若换了安装目录，先在旧目录双击「从Codex卸载.command」，再从新工具包安装。重启客户端或新建会话后检查工具列表中是否有 `flock_rebuild`。
+
 ## Mac 一键安装与卸载
 
 将完整项目放在固定路径。安装脚本会在当前 Codex 配置目录下创建指向项目的 skills/cursorflock 软链接，并调用本机 Codex CLI 注册名为 cursorflock 的 stdio 服务。无需管理员权限，不启动常驻网络服务。默认配置目录为 ~/.codex，设置 CODEX_HOME 时使用该目录。
@@ -36,6 +53,7 @@
 
 | 工具 | 必填参数 | 用途 |
 | --- | --- | --- |
+| flock_rebuild | image_path | 一次创建并播放已有图片的重建演示，cursor_count 可选 |
 | flock_start | title、steps | 创建本地任务，返回 task_id 和 record，默认请求打开播放器 |
 | flock_update | task_id、step、message | 写入实际进展，可附 progress、highlight、agents、image_path |
 | flock_finish | task_id、outcome、message | 结束记录，outcome 取 done 或 error。取消时可用 error 并说明原因 |

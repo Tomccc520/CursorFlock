@@ -37,8 +37,8 @@ AGENT = {
 VISUAL = {
     "image_path": {"type": "string", "minLength": 1, "maxLength": 2048,
                    "description": "经用户允许展示的本地 PNG、JPEG 或 WebP 绝对路径。图片会写入本地回放，最多 8 MB"},
-    "agents": {"type": "array", "maxItems": 6, "items": AGENT,
-               "description": "由工作流定位的指针，坐标基于原图左上角，归一化到 0–1。省略沿用，空数组清除"}
+    "agents": {"type": "array", "maxItems": 64, "items": AGENT,
+               "description": "真实定位，最多 64 个。控制动效密度只需 cursor_count，无需编写坐标。坐标基于原图左上角，归一化到 0–1。省略沿用，空数组清除"}
 }
 
 
@@ -48,20 +48,29 @@ def tool(name, description, required, **fields):
         "type": "object", "properties": fields, "required": required, "additionalProperties": False}}
 
 
+COUNT={"type":"integer","minimum":1,"maximum":64,
+       "description":"画面中的指针总数，默认 24。用户想要密集效果时推荐 40 或 64。只改变视觉表现，不代表真实 AI 数量。"}
+EFFECT={"type":"string","enum":["track","rebuild"],
+        "description":"track 跟随实际定位。rebuild 在每张新预览到达时从空白重建，真实 agents 优先。无图时仅展示状态。"}
 TOOLS = [
-    tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。只启动播放器，不执行生成任务。",
+    tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。要群鼠重建时选 effect=rebuild 和 cursor_count，后续仅上报真实节点。已有成图单独演示用 flock_rebuild。",
          ["title", "steps"], title={"type": "string", "minLength": 1, "maxLength": 50},
          steps={"type": "array", "minItems": 1, "maxItems": 24, "items": {"type": "string", "minLength": 1, "maxLength": 24}},
+         effect=EFFECT, cursor_count=COUNT,
          open_player={"type": "boolean", "default": True, "description":"关闭后只记日志，不打开窗口"}, **VISUAL),
     tool("flock_update", "穿插上报真实里程碑，立即返回。没有实测进度就省略 progress。无需等待动画。",
          ["task_id", "step", "message"], task_id=TASK_ID,
          step={"type": "integer", "minimum": 0, "maximum": 23, "description":"从零开始的阶段序号"},
          message=MESSAGE, progress={"type":"number","minimum":0,"maximum":100},
+         cursor_count=COUNT, effect=EFFECT,
          highlight={"type":"boolean","description":"值得在精华回放中优先保留的成果"}, **VISUAL),
     tool("flock_finish", "完成或失败时结束本机记录。保留回放，不结束其他程序。", ["task_id","outcome","message"],
-         task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, **VISUAL),
+         task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, effect=EFFECT, cursor_count=COUNT, **VISUAL),
     tool("flock_status", "以已知 task_id 查看记录的阶段与终态，供中断后继续。不会查询生成服务。", ["task_id"], task_id=TASK_ID),
-    tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID)
+    tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID),
+    tool("flock_rebuild", "单次播放已有图片的群鼠重建演示，立即返回回放路径。默认 24 个指针，自动分区、分工、收尾。无需 start/update/finish，不会生成或修改原图。",
+         ["image_path"], image_path=VISUAL["image_path"], cursor_count=COUNT,
+         open_player={"type":"boolean","default":True,"description":"false 时只保存演示记录"})
 ]
 SCHEMAS = {item["name"]:item["inputSchema"] for item in TOOLS}
 
@@ -132,6 +141,9 @@ def visuals(args):
                 if not w or not h or x+w>1.00001 or y+h>1.00001:
                     raise ValueError("选区超出画面")
         data["agents"]=agents
+    for key in ("cursor_count","effect"):
+        if key in args:
+            data[key]=args[key]
     return data
 
 
@@ -179,7 +191,10 @@ def invoke(name,args):
     if name not in SCHEMAS:
         raise ValueError("未知的 CursorFlock 工具")
     validate(args,SCHEMAS[name])
-    start=name=="flock_start"
+    presentation=name=="flock_rebuild"
+    start=name=="flock_start" or presentation
+    if presentation:
+        args={**args,"title":"群鼠重建","steps":["展示原图"],"effect":"rebuild","cursor_count":args.get("cursor_count",24)}
     task=uuid4().hex if start else args["task_id"]
     visual=visuals(args)
     path=HOME/(task+".jsonl")
@@ -227,8 +242,15 @@ def invoke(name,args):
             if args.get("highlight"):
                 event["highlight"]=True
         if name not in ("flock_open","flock_status"):
+            if presentation:
+                event["presentation"]=True
             event.update(visual)
             line=(json.dumps(event,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n").encode()
+            if presentation:
+                # 只记录创建完成的演示。12 秒动效由本地时钟驱动，不伪造 AI 执行时长。
+                event={k:event[k] for k in ("taskId","stepCount","startedAt","step","t")}
+                event.update(type="done",seq=2,progress=100,message="图片重建演示 · 原图未修改")
+                line+=(json.dumps(event,ensure_ascii=False,separators=(",",":"))+"\n").encode()
             reserve=0 if event["type"] in ("done","error") else 1
             if event["seq"]+reserve>10000 or fp.seek(0,os.SEEK_END)+len(line)+reserve*2048>LIMIT:
                 raise ValueError("记录将超出上限，请省略图片或结束本段")
@@ -237,7 +259,9 @@ def invoke(name,args):
                 written+=fp.write(line[written:])
     result={"task_id":task,"state":event["type"],"step":event["step"],"progress":event.get("progress"),
             "events":event["seq"],"elapsed_ms":event["t"]}
-    if name in ("flock_start","flock_open","flock_finish","flock_status"):
+    if presentation:
+        result.update(presentation=True,cursor_count=args["cursor_count"])
+    if name in ("flock_start","flock_open","flock_finish","flock_status","flock_rebuild"):
         result["record"]=str(path)
     if name=="flock_open" or (start and args.get("open_player",True)):
         result["player"]=launch(path)
@@ -262,7 +286,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.2.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.3.0"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

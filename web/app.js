@@ -24,13 +24,14 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 const mac=window.webkit?.messageHandlers?.flock;
 const screenPainter=new Painter($('screen'));
 const sample=makePoster();
-const config={count:4,labels:true,boxes:true,trails:true};
+const config={count:Swarm.defaults,labels:true,boxes:true,trails:true};
 let source={img:sample,name:'Fresh Orange.png',boxes:regions(sample,true)};
-let mode='demo',playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,ms=0,duration=20000;
+let mode='demo',playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,ms=0,duration=Swarm.duration;
 let log=Timeline.create(),lastTick=performance.now(),lastChange=lastTick,recordedImage,loadedURL,loadSerial=0;
 let toastTimer,oldKey='',serial=0,dirty=true,lastPercent='',nativeWatching=false,raf,watch,selectedImage=false;
-let autoAgents=true,lastPaint=0;
-let reel={frames:[]},snapshot={frames:[]},pace='real',demoCount=4;
+let autoAgents=true,lastUI=-Infinity,liveBuildAt=0;
+let effect='rebuild';
+let reel={frames:[]},snapshot={frames:[]},pace='real',demoCount=Swarm.defaults;
 let reportedAt=0,elapsedAtUpdate=0;
 /** 显示短暂的操作反馈。 */
 function notice(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3300);}
@@ -40,7 +41,7 @@ function fileInfo(img,name){
   document.querySelector('.file').hidden=!img;
 }
 /** 记录和演示的状态来源完全分离。 */
-function current(){return mode==='demo'?Timeline.demo(ms):mode==='live'?log.frames.at(-1):Timeline.at(reel,ms);}
+function current(){return mode==='demo'?(effect==='rebuild'?Timeline.rebuildDemo(ms):Timeline.demo(ms)):mode==='live'?log.frames.at(-1):Timeline.at(reel,ms);}
 let pendingSync=false;
 /** WebKit 会暂停被遮挡窗口的动画帧，独立同步新事件和图片，避免切回时显示旧进度。 */
 function invalidate(){
@@ -75,9 +76,10 @@ function updatePreview(url){
 }
 /** 更新协作指针的颜色和可见数量上限。 */
 function updateCount(n){
-  config.count=clamp(n,1,6);$('count').textContent=config.count;
-  $('less').disabled=config.count===1;$('more').disabled=config.count===6;
-  $('swatches').innerHTML=tones.slice(0,config.count).map(color=>'<span style="color:'+color+'"><svg width="16" height="16" viewBox="-1 -1 25 26"><path fill="currentColor" d="'+arrow+'"/></svg></span>').join('');
+  config.count=clamp(n,1,Swarm.limit);$('count').textContent=config.count;
+  for(const button of $('density').children)button.setAttribute('aria-pressed',Number(button.dataset.count)===config.count);
+  $('less').disabled=config.count===1;$('more').disabled=config.count===Swarm.limit;
+  $('swatches').innerHTML=tones.slice(0,Math.min(config.count,palette.length)).map(color=>'<span style="color:'+color+'"><svg width="16" height="16" viewBox="-1 -1 25 26"><path fill="currentColor" d="'+arrow+'"/></svg></span>').join('');
   invalidate();
 }
 /** 格式化相对时间。 */
@@ -89,7 +91,7 @@ function stamp(time){
 /** 真实计时独立于动画时钟。停留在某一阶段时，不自行增加进度。 */
 function showTiming(){
   const reviewMode=mode==='review', latest=log.frames.at(-1);
-  $('timing').hidden=mode==='demo'||!latest;
+  $('timing').hidden=mode==='demo'||!latest||latest.presentation;
   $('live').classList.toggle('hasUpdates',reviewMode&&log.frames.length>snapshot.frames.length);
   if(mode==='demo'||!latest)return;
   if(reviewMode){
@@ -138,7 +140,7 @@ function updateMode(){
   const live=mode==='live',demo=mode==='demo',idle=live&&!log.frames.length;
   $('demo').setAttribute('aria-pressed',demo);$('live').setAttribute('aria-pressed',!demo);
   $('bar').hidden=live;$('events').hidden=!live;$('onboard').hidden=!idle;
-  $('pace').hidden=mode!=='review';$('pace').value=pace;
+  $('pace').hidden=mode!=='review'||current()?.presentation===true;$('pace').value=pace;
   $('liveTab').textContent=mode==='review'?'回到实时':'实时任务';
   $('review').textContent=log.frames.at(-1)?.t>60000?'精华回放':'回放';
   if(mode!=='review')snapshot={frames:[]};
@@ -146,9 +148,10 @@ function updateMode(){
   $('save').disabled=!log.frames.length;$('review').disabled=!log.frames.length;
   $('vision').hidden=!mac;$('end').textContent=stamp(duration);
   $('summary').textContent=idle?'等待开始事件':log.frames.length+' 条记录';
-  $('privacy').textContent=demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
+  $('privacy').textContent=current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
+  $('effect').hidden=!demo;
   if(demo)updateCount(demoCount);
-  else if(autoAgents)updateCount(current()?.agents.length||demoCount);
+  else if(autoAgents)updateCount(desiredCount(current()));
   $('import').title=demo?'导入图片':'导入图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
@@ -164,7 +167,7 @@ function disconnect(){
 }
 /** 切回演示不丢失刚才导入的原图。 */
 function demo(){
-  mode='demo';duration=20000;reel={frames:[]};autoAgents=true;
+  mode='demo';duration=effect==='rebuild'?Swarm.duration:20000;reel={frames:[]};autoAgents=true;
   updatePreview(undefined);seekTo(0);setPlaying(true);updateMode();
 }
 /** 等待外部任务；进入该状态不会创建演示事件。 */
@@ -183,14 +186,14 @@ function sidebar(f){
   if(oldKey!==key){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
-    $('tag').lastElementChild.textContent=isDemo?'模拟演示':replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    $('tag').lastElementChild.textContent=isDemo?(effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?'成图重建 · 演示':replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
     for(const [i,s] of (f?.steps || []).entries()){
       const b=document.createElement('button'),em=document.createElement('em'),span=document.createElement('span');
       const done=f.type==='done'||i<f.step;
       b.className='step '+(done?'done':i===f.step?'active':'');
       if(done)em.innerHTML=icon('check',14);else em.textContent=i+1;
       span.textContent=s;b.append(em,span);
-      const target=isDemo?i*4000:reel.frames.find(frame=>frame.step===i)?.t;
+      const target=isDemo||f.presentation?i*duration/f.steps.length:reel.frames.find(frame=>frame.step===i)?.t;
       b.disabled=mode==='live'||target==null;b.onclick=()=>seekTo(target);$('steps').append(b);
     }
   }
@@ -205,18 +208,27 @@ function sidebar(f){
   if($('detail').textContent!==desc)$('detail').textContent=desc;
   $('detail').classList.toggle('error',f?.type==='error');
 }
+/** 优先使用 AI 请求的数量。没有指定数量时，至少容纳所有真实定位。 */
+function desiredCount(frame){
+  return frame?.cursorCount??Math.max(Swarm.defaults,frame?.agents.length||0);
+}
 /** 面板和预览解码由任务事件驱动，画布按屏幕刷新率绘制。 */
 function syncPanel(f){
-  sidebar(f);
+  sidebar(mode==='review'&&f?.presentation?{...Timeline.rebuildDemo(ms),presentation:true}:f);
+  const hint=$('agentHint');
+  hint.hidden=mode==='demo'||!f||f.presentation;
   if(mode==='demo')return;
   updatePreview(f?.image);
-  if(autoAgents && f?.agents.length && config.count!==f.agents.length)updateCount(f.agents.length);
+  if(autoAgents&&config.count!==desiredCount(f))updateCount(desiredCount(f));
+  if(hint.hidden)return;
+  const real=f.agents.length;
+  const desc=real?('实际定位 '+Math.min(config.count,real)+' / '+real+(config.count>real?' · 其余指针辅助展示':'')):
+    (Timeline.canBuild(f)?'图片重建为演示 · 进度由任务提供':'指针仅展示状态 · 暂无定位');
+  if(hint.textContent!==desc)hint.textContent=desc;
 }
-/** 从事件时间推进动画。演示与回放使用各自的时钟，实时模式不推算百分比。 */
+/** 根据系统刷新节拍绘制，每个回调至多绘制一次。面板文字与滑条单独限频。 */
 function tick(now){
   raf=0;
-  if(!dirty && now-lastPaint<1000/45){raf=requestAnimationFrame(tick);return;}
-  lastPaint=now;
   if(playing&&mode!=='live'){
     ms+=Math.max(0,now-lastTick)*Number($('speed').value);
     if(ms>=duration){if(loop)ms%=duration;else{ms=duration;setPlaying(false);}}
@@ -224,8 +236,10 @@ function tick(now){
   lastTick=now;
   const f=current(),demoMode=mode==='demo',liveMode=mode==='live';
   if(!dirty&&!playing&&!liveMode)return;
+  const panel=dirty||now-lastUI>=50||ms>=duration||mode==='review'&&f?.image!==loadedURL;
   dirty=false;
-  if(!liveMode){
+  if(!liveMode&&panel){
+    lastUI=now;
     syncPanel(f);
     $('seek').value=10000*ms/duration;$('seek').style.setProperty('--at',100*ms/duration+'%');
     if($('now').textContent!==stamp(ms))$('now').textContent=stamp(ms);
@@ -233,10 +247,13 @@ function tick(now){
   const image=demoMode?source.img:f?.image?recordedImage:selectedImage&&!f?.standalone?source.img:null;
   const idx=demoMode?-1:liveMode?log.frames.length-1:Timeline.indexAt(reel,ms);
   const delta=liveMode?now-lastChange:ms-(f?.t||0);
-  const motionClock=liveMode?(f?.terminal?f.t:now):ms;
-  screenPainter.draw({image,ms,frame:f,config,demo:demoMode,boxes:source.boxes,clock:motionClock,
+  const motionClock=liveMode?(f?.terminal?lastChange:now):ms;
+  const buildNow=liveMode?(f?.previewAt??0)+Math.max(0,now-liveBuildAt):ms;
+  const rebuild=demoMode?(effect==='rebuild'?ms/duration:null):Timeline.buildTime(f,buildNow,liveMode?Infinity:duration);
+  screenPainter.draw({image,ms,rebuild,frame:f,config,demo:demoMode,boxes:source.boxes,clock:motionClock,
     previous:(liveMode?log:reel).frames[idx-1],lerp:delta/380,focus:document.body.classList.contains('focus')});
-  if((playing||liveMode&&f&&delta<(f.terminal?650:10000))&&!raf)raf=requestAnimationFrame(tick);
+  const assembling=rebuild!=null&&rebuild<1;
+  if((playing||liveMode&&f&&(assembling||delta<(f.terminal?650:10000)))&&!raf)raf=requestAnimationFrame(tick);
 }
 /** 导入本地图片，不发送到远端。 */
 async function importImage(file){
@@ -250,6 +267,7 @@ async function importImage(file){
 }
 /** 接收后台事件，终态出现之前不把任务判断为成功。 */
 function accept(lines,reset=false,fromDisk=false){
+  const previous=log.frames.at(-1);
   const historical=reset&&fromDisk&&lines.trim().length>0;
   const next=historical?Timeline.read(lines):reset?Timeline.create():log;
   if(!historical)for(const line of lines.split(/\r?\n/)){
@@ -259,13 +277,14 @@ function accept(lines,reset=false,fromDisk=false){
   if(historical&&next.frames.length)next.started=Date.now()-next.frames.at(-1).t;
   if(reset){log=next;reel={frames:[]};autoAgents=true;mode='live';setPlaying(false);updateMode();}
   const f=log.frames.at(-1);
+  if(reset||previous?.previewAt!==f?.previewAt||previous?.image!==f?.image)liveBuildAt=performance.now();
   if(lines.trim()&&f){
     reportedAt=performance.now();elapsedAtUpdate=f.t;
     $('review').textContent=f.t>60000?'精华回放':'回放';
     showTiming();
   }
   if(mode!=='live')return;
-  if(f?.agents.length&&autoAgents)updateCount(f.agents.length);
+
   lastChange=performance.now();$('onboard').hidden=!!f;$('save').disabled=$('review').disabled=!f;
   $('summary').textContent=f?log.frames.length+' 条记录 · '+(f.terminal?(f.type==='done'?'已完成':'失败'):'跟随中'):'已连接，等待首条事件';
   invalidate();
@@ -373,6 +392,7 @@ for(const key of ['imagefile','logfile'])$(key).onchange=e=>{handleFile(e.target
 $('choose').onclick=$('attach').onclick=$('record').onclick=choose;
 $('newtask').onclick=newTask;$('vision').onclick=analyze;$('save').onclick=save;$('review').onclick=()=>review();
 $('pace').onchange=changePace;
+$('effect').onchange=()=>{effect=$('effect').value;demo();};
 $('expand').onclick=focusMode;$('bg').onclick=()=>{$('stage').classList.toggle('light');invalidate();};
 $('play').onclick=()=>{if(ms>=duration)seekTo(0);setPlaying(!playing);};
 $('restart').onclick=()=>{seekTo(0);setPlaying(true);};
@@ -380,9 +400,11 @@ $('loop').onclick=()=>{loop=!loop;$('loop').setAttribute('aria-pressed',loop);};
 $('seek').oninput=e=>seekTo(e.target.value*duration/10000);
 /** 演示数量单独记忆，实时任务默认由真实指针数量决定。 */
 function changeCount(change){
+  if(mode!=='demo')autoAgents=false;
   updateCount(config.count+change);
-  if(mode==='demo')demoCount=config.count;else autoAgents=false;
+  if(mode==='demo')demoCount=config.count;
 }
+for(const btn of $('density').children)btn.onclick=()=>changeCount(Number(btn.dataset.count)-config.count);
 $('more').onclick=()=>changeCount(1);
 $('less').onclick=()=>changeCount(-1);
 for(const key of ['labels','boxes','trails'])$(key).onchange=e=>{config[key]=e.target.checked;invalidate();};
@@ -402,5 +424,5 @@ document.addEventListener('visibilitychange',()=>{lastTick=performance.now();});
 setInterval(()=>{
   if(!document.hidden&&mode==='live'&&log.frames.length&&!log.frames.at(-1).terminal)showTiming();
 },1000);
-screenPainter.resize();updateMode();setPlaying(playing);updateCount(4);
+screenPainter.resize();updateMode();setPlaying(playing);
 mac?.postMessage({action:'ready'});

@@ -29,8 +29,28 @@ async function invoke(client,name,args,fail=false){
 }
 const a=await connect(), b=await connect();
 try {
-  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open']);
+  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild']);
   await a.ping();
+  const image_path=resolve('examples/orange.jpg');
+  const show=await invoke(a,'flock_rebuild',{image_path,cursor_count:64});
+  assert.equal(show.player,'record_only');
+  const single=timeline.read(await readFile(show.record,'utf8'));
+  assert.equal(single.frames.at(-1).cursorCount,64);
+  assert.ok(single.frames.at(-1).presentation);
+  assert.equal(timeline.reelFor(single,'real').duration,12000);
+  assert.equal((await invoke(b,'flock_status',{task_id:show.task_id})).state,'done');
+  await invoke(a,'flock_rebuild',{image_path,cursor_count:65},true);
+  await invoke(a,'flock_rebuild',{image_path:resolve('README.md')},true);
+  const work=await invoke(a,'flock_start',{title:'新预览',steps:['绘制'],effect:'rebuild',cursor_count:40});
+  const params={task_id:work.task_id,step:0,message:'排版'};
+  const agents=Array.from({length:64},(_,i)=>({id:String(i),x:i/64,y:.5,label:'块'+i}));
+  await invoke(b,'flock_update',{...params,agents,cursor_count:64});
+  await invoke(b,'flock_update',{...params,agents:[...agents,agents[0]]},true);
+  await invoke(a,'flock_finish',{task_id:work.task_id,outcome:'done',message:'完成',image_path});
+  const latest=timeline.read(await readFile(work.record,'utf8'));
+  assert.equal(latest.frames[1].agents.length,64);
+  assert.equal(latest.frames[2].cursorCount,64);
+  assert.ok(timeline.canBuild(latest.frames[2]));
   const left=await invoke(a,'flock_start',{title:'海报',steps:['分析','定位','复核'],image_path:resolve('examples/orange.jpg')});
   const right=await invoke(b,'flock_start',{title:'另一任务',steps:['创建','输出']});
   assert.notEqual(left.task_id,right.task_id);

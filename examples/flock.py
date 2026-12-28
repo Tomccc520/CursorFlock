@@ -21,14 +21,20 @@ def picture(path):
 class Task:
     """一份文件对应一个任务。调用方在真实工作节点写入状态。"""
 
-    def __init__(self, title, steps, image=None, output=None, launch=True):
+    def __init__(self, title, steps, image=None, output=None, launch=True, *, effect="track", cursor_count=None):
         """新建独立文件，永不覆盖此前的任务记录。"""
         self.task_id = uuid4().hex
         self.begin = time.monotonic()
         self.path = Path(output or f"task-{self.task_id[:10]}.jsonl").resolve()
         self.ended = False
         self.count = 0
-        first = {"title": title, "steps": steps}
+        if effect not in ("track", "rebuild"):
+            raise ValueError("请使用 track 或 rebuild")
+        first = {"title": title, "steps": steps, "effect": effect}
+        if cursor_count is not None:
+            if type(cursor_count) is not int or not 1 <= cursor_count <= 64:
+                raise ValueError("鼠标数量须为 1–64 的整数")
+            first["cursor_count"] = cursor_count
         if image:
             first["image"] = picture(image)
         with self.path.open("x", encoding="utf-8"):

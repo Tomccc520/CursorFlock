@@ -1,4 +1,4 @@
 interface:
   display_name: "CursorFlock 工作过程播放器"
-  short_description: "用鼠标群同步展示关键步骤，支持实时进度和长任务精华回放"
-  default_prompt: "用 $cursorflock 在执行任务时展示关键步骤，并保留任务回放。"
+  short_description: "用 1–64 个指针重建成图、同步展示真实工作节点并生成精华回放"
+  default_prompt: "用 $cursorflock 和 40 个鼠标展示这次工作，新预览出来时用群鼠重建，最后给我回放记录。"

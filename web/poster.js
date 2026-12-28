@@ -77,24 +77,75 @@ function makePoster() {
     }
     c.restore();
   }
-  const bg=c.createLinearGradient(0,0,260,1280);bg.addColorStop(0,'#ff882a');bg.addColorStop(.56,'#ffc132');bg.addColorStop(1,'#ff8920');
-  c.fillStyle=bg;c.fillRect(0,0,1200,1280);
-  circle(594,704,457,'#ffdd54');
-  c.fillStyle='#fa7423';c.fill(new Path2D('M0 1001Q700 890 1200 966V1280H0'));
-  c.save();c.translate(600,710);c.scale(1,.14);const ground=c.createRadialGradient(0,2230,0,0,2230,476);ground.addColorStop(0,'#8c2212cc');ground.addColorStop(1,'#8c220000');circle(0,2230,475,ground);c.restore();
-  text('SUN CLUB®',56,68,27,'#fff6d9',900,'Arial Black','left');text('01   /   CITRUS SERIES',1142,68,22,'#fff6d9',800,'Arial','right');
-  c.save();c.translate(600,56);c.scale(1,1.00);c.font='900 302px Impact, "Arial Black", sans-serif';c.textAlign='center';c.fillStyle='#fff4d3';c.fillText('FRESH!',0,286,1090);c.restore();
-  orange(884,704,258,-.58,.89);leaf(887,561,-.3,1.14);leaf(336,607,3.72,1.18);
-  for(let i=0;i<62;i++){
-    const x=rand()*1170,y=365+rand()*625,r=3+rand()**3*21;
-    circle(x,y,r,'#ff700032');circle(x-2,y-3,r*.91,'#fffce335');circle(x-r*.36,y-r*.48,r*.28,'#fffee0d9');
+  // 只在载入时绘制一次独立素材，用于重建演示。合成后的海报仍用于识别与导出。
+  canvas.parts=[];
+  /** 从透明画布裁出本次实际绘制的像素，记录图层范围和入场时刻。 */
+  function layer(bounds,at,span,kind,paint){
+    const [x,y,w,h]=bounds;
+    c.save();c.clearRect(0,0,1200,1280);paint();c.restore();
+    const piece=document.createElement('canvas');piece.width=w;piece.height=h;
+    piece.getContext('2d').drawImage(canvas,-x,-y);
+    canvas.parts.push({image:piece,box:[x/1200,y/1280,w/1200,h/1280],at,span,kind});
   }
-  can();leaf(327,1038,3.31,1.24);orange(318,924,203,.53,.88);
-  c.save();c.translate(932,981);c.rotate(-.21);c.beginPath();
-  for(let i=0;i<40;i++){const r=i%2?96:115;c.lineTo(Math.cos(i*Math.PI/20)*r,Math.sin(i*Math.PI/20)*r);}
-  c.fillStyle='#214e37';c.fill();text('100%',0,3,49,'#fff3c9',900,'Arial Black');text('ZESTY',0,37,23,'#fff3c9');c.restore();
-  text('鲜 橙 气 泡 水',60,1211,44,'#fff6d9',900,'sans-serif','left');
-  text('ORANGE   /   SPARKLING WATER',1140,1207,25,'#fff4d3',900,'Arial','right');
+  layer([0, 0, 1200, 1280],0.105,0.123,'box',()=>{
+    const bg=c.createLinearGradient(0,0,260,1280);bg.addColorStop(0,'#ff882a');bg.addColorStop(.56,'#ffc132');bg.addColorStop(1,'#ff8920');
+    c.fillStyle=bg;c.fillRect(0,0,1200,1280);
+  });
+  layer([137, 247, 914, 914],0.185,0.099,'box',()=>{
+    circle(594,704,457,'#ffdd54');
+  });
+  layer([0, 922, 1200, 358],0.215,0.077,'box',()=>{
+    c.fillStyle='#fa7423';c.fill(new Path2D('M0 1001Q700 890 1200 966V1280H0'));
+  });
+  layer([124, 955, 952, 134],0.294,0.081,'box',()=>{
+    c.save();c.translate(600,710);c.scale(1,.14);const ground=c.createRadialGradient(0,2230,0,0,2230,476);ground.addColorStop(0,'#8c2212cc');ground.addColorStop(1,'#8c220000');circle(0,2230,475,ground);c.restore();
+  });
+  layer([40, 28, 245, 56],0.309,0.076,'line',()=>{
+    text('SUN CLUB®',56,68,27,'#fff6d9',900,'Arial Black','left');
+  });
+  layer([841, 35, 320, 50],0.32,0.089,'line',()=>{
+    text('01   /   CITRUS SERIES',1142,68,22,'#fff6d9',800,'Arial','right');
+  });
+  layer([40, 85, 1120, 290],0.364,0.144,'line',()=>{
+    c.save();c.translate(600,56);c.scale(1,1.00);c.font='900 302px Impact, "Arial Black", sans-serif';c.textAlign='center';c.fillStyle='#fff4d3';c.fillText('FRESH!',0,286,1090);c.restore();
+  });
+  layer([602, 420, 587, 589],0.429,0.102,'box',()=>{
+    orange(884,704,258,-.58,.89);
+  });
+  layer([863, 365, 320, 218],0.459,0.108,'box',()=>{
+    leaf(887,561,-.3,1.14);
+  });
+  layer([28, 465, 323, 255],0.49,0.102,'box',()=>{
+    leaf(336,607,3.72,1.18);
+  });
+  layer([0, 328, 1200, 729],0.52,0.13,'box',()=>{
+    for(let i=0;i<62;i++){
+      const x=rand()*1170,y=365+rand()*625,r=3+rand()**3*21;
+      circle(x,y,r,'#ff700032');circle(x-2,y-3,r*.91,'#fffce335');circle(x-r*.36,y-r*.48,r*.28,'#fffee0d9');
+    }
+  });
+  layer([259, 230, 682, 889],0.56,0.142,'box',()=>{
+    can();
+  });
+  layer([4, 954, 348, 234],0.609,0.081,'box',()=>{
+    leaf(327,1038,3.31,1.24);
+  });
+  layer([87, 700, 485, 470],0.65,0.108,'box',()=>{
+    orange(318,924,203,.53,.88);
+  });
+  layer([809, 859, 245, 245],0.709,0.071,'box',()=>{
+    c.save();c.translate(932,981);c.rotate(-.21);c.beginPath();
+    for(let i=0;i<40;i++){const r=i%2?96:115;c.lineTo(Math.cos(i*Math.PI/20)*r,Math.sin(i*Math.PI/20)*r);}
+    c.fillStyle='#214e37';c.fill();text('100%',0,3,49,'#fff3c9',900,'Arial Black');text('ZESTY',0,37,23,'#fff3c9');c.restore();
+  });
+  layer([39, 1150, 390, 86],0.729,0.077,'line',()=>{
+    text('鲜 橙 气 泡 水',60,1211,44,'#fff6d9',900,'sans-serif','left');
+  });
+  layer([670, 1162, 488, 79],0.741,0.103,'line',()=>{
+    text('ORANGE   /   SPARKLING WATER',1140,1207,25,'#fff4d3',900,'Arial','right');
+  });
+  c.clearRect(0,0,1200,1280);
+  for(const part of canvas.parts)c.drawImage(part.image,Math.round(part.box[0]*1200),Math.round(part.box[1]*1280));
   const pixels=c.getImageData(0,0,1200,1280);
   for(let i=0;i<pixels.data.length;i+=4) {
     const noise=(rand()-.5)*13;

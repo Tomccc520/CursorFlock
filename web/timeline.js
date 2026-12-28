@@ -18,9 +18,9 @@ const Timeline = (() => {
   }
   /** 校验归一化位置，防止异常数值进入绘图循环。 */
   function unit(value) { return Number.isFinite(value) && value >= 0 && value <= 1; }
-  /** 每个任务最多显示六个协作指针，ID 用于跨帧匹配。 */
+  /** 每个任务最多显示 64 个协作指针，ID 用于跨帧匹配。 */
   function pointers(items) {
-    if (!Array.isArray(items) || items.length > 6) throw Error('agents 需要包含 0–6 个指针');
+    if (!Array.isArray(items) || items.length > 64) throw Error('agents 需要包含 0–64 个指针');
     const seen = new Set();
     return items.map((item,i) => {
       const id = clean(item?.id, String(i), 40);
@@ -55,9 +55,15 @@ const Timeline = (() => {
     const elapsed = now - (prev ? log.started : now);
     const t = event.t ?? Math.max((prev?.t || 0) + (prev ? 1 : 0), elapsed);
     if (!Number.isSafeInteger(t) || t < (prev?.t || 0) || t>86400000) throw Error('相对时间须为递增的毫秒数，最长 24 小时');
-    const agents = event.agents === undefined ? prev?.agents || [] : pointers(event.agents);
+    const effect=event.effect??prev?.effect??'track';
+    if(!['track','rebuild'].includes(effect))throw Error('未知的展示效果');
+    const cursorCount=event.cursor_count??prev?.cursorCount;
+    if(cursorCount!=null&&(!Number.isInteger(cursorCount)||cursorCount<1||cursorCount>64))throw Error('鼠标数量须为 1–64 的整数');
+    const agents=event.agents===undefined?(event.image!=null?[]:prev?.agents||[]):pointers(event.agents);
+    const previewAt=event.image!=null?t:prev?.previewAt;
+    const presentation=prev?.presentation??(event.presentation===true&&effect==='rebuild'&&!!image);
     const terminal = type==='done' || type==='error';
-    const frame = {id, type, t, terminal, highlight:event.highlight===true, preview:event.image!=null,
+    const frame = {id, type, t, terminal, effect, cursorCount, previewAt, presentation, highlight:event.highlight===true, preview:event.image!=null,
       steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
@@ -117,14 +123,40 @@ const Timeline = (() => {
   }
   /** 对超过一分钟的工作自动提供 30 秒精华，原始计时仍然可以手动切回。 */
   function defaultPace(log) {
+    if(log.frames[0]?.presentation)return 'real';
     if(log.frames.length>1 && log.frames.at(-1).t>60000)return '30';
     return needsGuide(log)?'guide':'real';
   }
   /** 在固定的任务快照上选取回放方式，不改写或丢弃后台事件。 */
   function reelFor(log,pace) {
-    if(isDigest(pace))return digest(log,Number(pace));
-    const frames=playback(log,pace==='guide').frames.map((f,i)=>({...f,sourceIndex:i}));
-    return {frames,duration:frames.length?frames.at(-1).t+1250:0};
+    const cut=isDigest(pace)?digest(log,Number(pace)):null;
+    const frames=cut?.frames??playback(log,pace==='guide').frames.map((f,i)=>({...f,sourceIndex:i}));
+    let source,at;
+    // 精华回放可能跳过原始预览事件，按保留帧重新计算图片第一次可见的时刻。
+    for(const f of frames){
+      if(f.previewAt!==source){source=f.previewAt;at=f.t;}
+      f.previewAt=at;
+    }
+    const last=frames.at(-1);
+    let duration=cut?.duration??(last?last.t+1250:0);
+    if(!cut&&canBuild(last))duration=Math.max(duration,last.previewAt+(last.presentation?12000:6000));
+    return {frames,duration};
+  }
+  /** 真实定位和失败状态优先于装饰动画。 */
+  function canBuild(f){
+    return f?.effect==='rebuild'&&f.image!=null&&f.type!=='error'&&!f.agents.length;
+  }
+  /** 当前预览的演示位置只受播放器时钟影响，不写回上游进度。 */
+  function buildTime(f,now,duration=Infinity){
+    if(!canBuild(f))return null;
+    const length=Math.min(f.presentation?12000:6000,Math.max(1,duration-f.previewAt));
+    return Math.max(0,Math.min(1,(now-f.previewAt)/length));
+  }
+  /** 独立的重建演示时间线只描述画面变化。 */
+  function rebuildDemo(ms){
+    const p=Math.max(0,Math.min(1,ms/12000)),step=Math.min(4,Math.floor(p*5));
+    return {type:p===1?'done':'demo',terminal:p===1,step,steps:['集结指针','搭建画布','填入图像','拼合细节','对齐收尾'],
+      title:'群鼠重建',message:['分配位置并拉出画布边界','沿参考线拖出区域，标注实时尺寸','多组指针同时填入素材与文字带','依次对齐边缘，补齐剩余图块','收起辅助线，展示完整原图'][step],progress:Math.floor(p*100),agents:[]};
   }
   /** 判断是否选择了精华时长。 */
   function isDigest(pace){return ['15','30','60'].includes(pace);}
@@ -157,6 +189,6 @@ const Timeline = (() => {
     return {type:p===1?'done':'demo',terminal:p===1,step,steps:demoSteps,title:'图片转 PSD',
       message:p===1?'模拟演示结束，未生成 PSD 文件':hints[step],progress:Math.floor(p*100),agents:[]};
   }
-  return {create,append,at,indexAt,read,demo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
+  return {create,append,at,indexAt,read,demo,canBuild,buildTime,rebuildDemo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
 })();
 if (typeof module !== 'undefined') module.exports=Timeline;

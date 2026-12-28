@@ -84,8 +84,8 @@ output{font:600 15px ui-monospace,Menlo,monospace;white-space:nowrap}
 .counter{background:#22232a;border-radius:7px;gap:6px}
 .counter button{width:29px;height:29px;color:#b6b7c0}
 strong{font-size:13px;font-weight:550}
-#swatches{display:flex;gap:8px;margin:17px 0 16px}
-#swatches span{display:grid;place-items:center;width:31px;height:31px;border-radius:8px;background:color-mix(in srgb,currentColor 13%,transparent)}
+#swatches{display:flex;gap:3px;margin:13px 0 10px}
+#swatches span{display:grid;place-items:center;width:21px;height:23px;border-radius:5px;background:color-mix(in srgb,currentColor 13%,transparent)}
 label{font-size:13px;color:#c4c6ce;height:37px;cursor:pointer}
 label input{margin:0;appearance:none;-webkit-appearance:none;width:32px;height:19px;background:#42444d;border-radius:10px;cursor:pointer;padding:3px}
 label input:checked{background:#9980f6}
@@ -114,3 +114,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Menlo,monospace;ba
 @media(max-width:740px){header{height:105px;align-items:flex-start;padding:12px 15px}nav{top:56px}main{height:auto;grid-template-columns:1fr}.workspace{height:62vh;min-height:415px}aside{border-left:none;border-top:1px solid var(--line)}.transport{gap:6px;height:58px}#restart{display:none}.focus .workspace{height:100vh}time{font-size:11px}.file{left:12px;bottom:9px}.tools,.tag{top:10px}.tag{left:12px}.tools{right:12px}#events{font-size:12px}#events button{padding:0 8px}}
 
 @media(max-width:960px){#events{gap:4px;padding:0 6px}#events button{font-size:12px;padding:0 7px}}
+
+.density{display:flex;gap:5px;margin:0 0 9px}
+.density button{flex:1;height:27px;border:1px solid #383943;font:12px ui-monospace,Menlo,monospace;color:#c4c6ce;border-radius:6px}
+.density button[aria-pressed=true]{color:#d9ceff;background:#362e52;border-color:#8970da}
+#agentHint{font-size:12px;line-height:1.55;color:#aaa9b6;margin:8px 0}
+#count{min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
+#effect{font-size:12px;background:#332d49;color:#cabaff}
+#paper{pointer-events:none}
+@media(max-width:1020px){#bar{gap:6px;padding-inline:10px}}
+@media(max-width:540px){#bar #loop,#bar #end{display:none}#bar{padding-inline:8px}#effect{padding-inline:3px}}
+@media(max-height:730px){#swatches{display:none}.density{margin:10px 0 4px}.flow,.settings{padding-block:12px}.step{height:33px}label{height:30px}}
