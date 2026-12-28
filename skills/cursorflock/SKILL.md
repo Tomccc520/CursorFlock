@@ -9,6 +9,30 @@ description: 用户要求用 CursorFlock、鼠标群、Swarm Rebuild 效果展�
 
 用户要求制作分层 PSD 并开启鼠标群，未指定实时跟随时，先让制作工具完成、验证并交付 PSD，再按下文调用一次 `flock_rebuild` 在 PS 副本回放。制作阶段无需开播放器。回放启动失败时仍要交付原件并说明原因。此版本不自动录制或导出 MP4。
 
+## Blender 对象装配回放
+
+> 帮我用 Blender 制作可编辑的 3D 产品模型，机身、镜头和按钮分别建模。完成后交付 .blend，再用 CursorFlock 在 Blender 里做 30 秒鼠标群装配回放。
+
+先由制作工具保存并检查可信的本机工程。用户要求展示时调用一次 `flock_blender`，例如 `{"blend_path":"/项目/相机.blend","duration":30,"cursor_count":34}`。使用实际绝对路径，时长可选 15、30 或 60 秒。未安装 MCP 时可在仓库运行 `python3 Tools/preview_blender.py "/项目/相机.blend"`。Windows 使用 `python`。不用安装 Blender 插件、手动框选或另开普通悬浮。
+
+默认追加文件中的第一个场景，读取首个视图层中可见几何，最多 512 个对象。建议按部件拆分对象，制作时可给对象写入数值自定义属性 `flock_order` 指定先后，其余按包围盒对角线从大到小。单一网格只能整体出现。展示基于当前静态几何和实体视图材质色，不还原操作历史、贴图渲染、骨骼动画或逐帧变形。只读检查 `open_player:false` 只识别扩展名和文件头。`open_requested` 仅表示请求启动，不能据此声称场景已加载、已回放或已录制视频。
+
+## 剪映 / CapCut 默认完成后回放
+
+> 帮我用剪映或 CapCut 完成剪辑，交付可编辑草稿。制作时不用展示，完成后用 CursorFlock 按实际视频、字幕和音频轨道做 15 秒鼠标群回放。
+
+制作工具负责交付可编辑工程。用户要求展示时，完成并核对草稿后调用 `flock_cut`，传 `{"draft_path":"/项目/draft_info.json","cursor_count":48}`，替换成本机已授权的绝对路径。支持明文 `draft_info.json`、`draft_content.json` 或 `*.flockcut.json`，上限 16 MB、64 条非空轨道和 5000 个片段。只校验时加 `"open_player":false`。检查 `tracks`、`clips` 和 `end_us`，`open_requested` 只代表请求启动。
+
+若草稿不可直接读取，在制作时按实际剪辑结果另存时间清单。示例 `{"tracks":[{"type":"video","segments":[{"target_timerange":{"start":0,"duration":3000000}}]}]}`。使用目标时间轴的起点和时长，单位为整数微秒。类型如 `video`、`text`、`audio`、`sticker`、`effect`、`filter`。不需要素材路径或字幕正文。拿不到真实时间时说明限制，不虚构片段。
+
+提示用户在剪辑软件打开同一工程并适配到全片，按屏幕校准轨道高度和顺序，点「在剪映 / CapCut 回放」，框住从 0 秒到最后片段末尾的轨道，排除标尺和名称。保持布局不变。悬浮层只展示，不能据此声称修改了草稿、还原了操作历史或录制了视频。仅在明确要求实时跟随且制作端能提供实际坐标时使用通用 `flock_start` 悬浮和 `flock_update` 事件。
+
+## Illustrator 默认完成后回放
+
+用户要求展示矢量稿时，先使用制作工具完成并验证可编辑的 .ai 原件，交付后调用一次 `flock_rebuild`，传 `{"image_path":"/项目/矢量海报.ai","cursor_count":48}`。使用真实的本机绝对路径，文件上限 32 MB。不传 `overlay`、`photoshop` 或 `illustrator_live`。只有用户明确要求制作期间跟随，才改用 `flock_start` 和 `illustrator_live:true`。
+
+提示用户在 Illustrator 空白副本出现后框选一次完整绘图区，包括灰色区域，排除工具栏、标尺和面板。当前画板的可见文字、路径和编组在副本中按位置分批显示，最多 512 个对象。演示层数可能与源文件不同，不能声称还原了制作历史。`open_requested` 仅表示已请求打开，`header_only` 只检查文件头，不能据此宣称已验证原件或录制视频。
+
 ## 让 AI 调用外部协作展示
 
 用户明确要求在制作期间实时跟随时，先用已有的制作工具打开目标文档，保持目标软件在前台。选一条调用 `flock_start`。

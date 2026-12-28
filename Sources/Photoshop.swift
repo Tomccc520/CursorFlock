@@ -23,7 +23,7 @@ final class PhotoshopSession {
     private var busy = false
     private var done = false
 
-    /// 保存显式选择的源路径，空路径表示 Photoshop 当前活动文档。
+    /// 保存显式选择的源路径，空路径表示目标软件的当前活动文档。
     init(path: String, count: Int, following: Bool = false, illustrator: Bool = false, team: Bool = false) {
         self.illustrator = illustrator
         self.team = team
@@ -37,7 +37,7 @@ final class PhotoshopSession {
     func advance() {
         guard !busy, !done else { return }
         busy = true
-        let key = token, input = path, name = illustrator ? "Illustrator" : "Photoshop", team = self.team
+        let key = token, input = path, name = illustrator ? (following ? "Illustrator" : "IllustratorReplay") : "Photoshop", team = self.team
         let mode = !team ? "precise" : (!following && !key.isEmpty && ["prepare","player"].contains(playbackMode) ? playbackMode : "team")
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let response = Self.run(input, key, name, mode)
@@ -66,7 +66,7 @@ final class PhotoshopSession {
 
     /// 参数与 JSX 脚本始终分离，避免路径和图层名称被当作代码。
     private static func run(_ input: String, _ key: String, _ name: String, _ mode: String) -> String {
-        guard let bridge = Bundle.main.path(forResource:name, ofType:"applescript"),
+        guard let bridge = Bundle.main.path(forResource:name == "IllustratorReplay" ? "Illustrator" : name, ofType:"applescript"),
               let jsx = Bundle.main.path(forResource:name, ofType:"jsx") else { return "error|缺少设计软件通信脚本" }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
@@ -86,7 +86,7 @@ final class PhotoshopSession {
         if following && value == "wait" { receive?(.success(("", "", nil))); return }
         if !following && value == "done" { done = true; receive?(.success(("", "", nil))); return }
         let fields = value.components(separatedBy:"|")
-        guard fields.count == 4 || (team && !following && token.isEmpty && fields.count == 5), fields[0].range(of:following ? "^[0-9]+$" : "^[0-9]+(,[0-9]+){5,2564}$",options:.regularExpression) != nil else {
+        guard fields.count == 4 || (team && !following && !illustrator && token.isEmpty && fields.count == 5), fields[0].range(of:following ? "^[0-9]+$" : illustrator ? "^[0-9]+(,[0-9]+){3,514}$" : "^[0-9]+(,[0-9]+){5,2564}$",options:.regularExpression) != nil else {
             done = true
             let message = value.hasPrefix("error|") ? String(value.dropFirst(6)) : "设计软件没有返回有效的定位信息"
             receive?(.failure(NSError(domain:"CursorFlock",code:1,userInfo:[NSLocalizedDescriptionKey:message])))

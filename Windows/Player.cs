@@ -68,18 +68,18 @@ namespace CursorFlock
             title.Children.Add(new TextBlock {Text="CursorFlock",Foreground=Brushes.LightGray,Margin=new Thickness(14,7,0,0)});
             title.Background=Brushes.Transparent;
             title.MouseLeftButtonDown += (s,e)=>{ if(e.ClickCount==2) ToggleSize(); else DragMove(); };
-            if(LiveLaunch||Array.IndexOf(args,"--overlay")>=0||Array.IndexOf(args,"--photoshop")>=0){Opacity=0;ShowActivated=false;}
+            if(LiveLaunch||Array.IndexOf(args,"--overlay")>=0||Array.IndexOf(args,"--photoshop")>=0||Array.IndexOf(args,"--illustrator")>=0){Opacity=0;ShowActivated=false;}
             AllowDrop=true;
-            PreviewDrop+=DropPSD;
+            PreviewDrop+=DropArtwork;
             Loaded += Initialize;
             timer.Tick += (s,e)=>ReadMore(false);
             Closed += (s,e)=>{ psSession=null;Stop(); overlay?.Dispose(); page.Dispose(); };
         }
 
-        /// 拖入本地 PSD 时只使用系统提供的路径，其他格式仍交给网页播放器。
-        void DropPSD(object sender,DragEventArgs e){
+        /// 拖入本地 PSD、AI 或时间轴文件时只使用系统提供的路径，其他格式仍交给网页播放器。
+        void DropArtwork(object sender,DragEventArgs e){
             if(overlay==null||overlay.Active||!(e.Data.GetData(DataFormats.FileDrop) is string[] paths)||
-               paths.Length==0||!paths[0].EndsWith(".psd",StringComparison.OrdinalIgnoreCase))return;
+               paths.Length==0||(!paths[0].EndsWith(".psd",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".ai",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".json",StringComparison.OrdinalIgnoreCase)))return;
             e.Handled=true;
             Send(new {action="endDrop"});
             try { Open(paths[0]); } catch(Exception error){ Report(error.Message); }
@@ -157,8 +157,8 @@ namespace CursorFlock
                 if(input!=null)WatchPhotoshop(count==0?48:count,IllustratorLaunch,TeamLaunch);
                 return;
             }
-            if(Array.IndexOf(args,"--photoshop")>=0){
-                StartPhotoshop(i>=0&&i+1<args.Length?args[i+1]:"",count==0?48:count,TeamLaunch);
+            if(Array.IndexOf(args,"--photoshop")>=0||Array.IndexOf(args,"--illustrator")>=0){
+                StartPhotoshop(i>=0&&i+1<args.Length?args[i+1]:"",count==0?48:count,TeamLaunch,Array.IndexOf(args,"--illustrator")>=0);
                 return;
             }
             if(i>=0 && i+1<args.Length) Open(args[i+1],count);
@@ -214,11 +214,11 @@ namespace CursorFlock
             }
         }
 
-        /// 只使用当前文档或命令行显式给出的源文件，演示文档由 PS 新建。
-        void StartPhotoshop(string path,int count,bool team)
+        /// 只使用当前文档或命令行显式给出的源文件，演示文档由目标软件新建。
+        void StartPhotoshop(string path,int count,bool team,bool illustrator=false)
         {
             if(psSession!=null)return;
-            psSession=new PhotoshopSession(path,count,team:team);
+            psSession=new PhotoshopSession(path,count,illustrator:illustrator,team:team||illustrator);
             AdvancePhotoshop(true);
         }
 
@@ -229,14 +229,14 @@ namespace CursorFlock
             if(session==null||session.Following||session.Busy||session.Done)return;
             session.Busy=true;
             try {
-                while(!first&&!overlay.CanAdvance){
+                while(!first&&!(session.Illustrator?overlay.AdobeFront():overlay.CanAdvance)){
                     await System.Threading.Tasks.Task.Delay(250);
                     if(session!=psSession)return;
                 }
                 await session.Advance();
                 if(session!=psSession)return;
-                Send(new {action="psFrame",preview=session.Preview,label=session.Label,region=session.Region,count=session.Count});
-                if(first)overlay.Photoshop=true;
+                Send(new {action="psFrame",illustrator=session.Illustrator,preview=session.Preview,label=session.Label,region=session.Region,count=session.Count});
+                if(first){overlay.Photoshop=!session.Illustrator;overlay.Illustrator=session.Illustrator;}
                 if(!session.Done&&session.Bounds.HasValue)overlay.AlignPhotoshop(session.Bounds.Value);
                 if(first)overlay.Begin();
             } catch(Exception e){
@@ -303,6 +303,9 @@ namespace CursorFlock
                         int.TryParse(msg["count"],out int pointers);
                         WatchPhotoshop(pointers,msg["action"]=="aiWatch",msg.TryGetValue("team",out var watchTeam)&&watchTeam=="1");break;
                     case "psCancel": CancelWatch();break;
+                    case "aiStart":
+                        int.TryParse(msg["count"],out int aiCount);
+                        StartPhotoshop("",aiCount,true,true);break;
                     case "psStart":
                         int.TryParse(msg["count"],out int requested);
                         StartPhotoshop("",requested,msg.TryGetValue("team",out var replayTeam)&&replayTeam=="1");break;
@@ -314,10 +317,13 @@ namespace CursorFlock
                         break;
                     case "restorePlayer": overlay.Return();break;
                     case "quitPlayer": Close();break;
+                    case "cutOverlay":
+                        if(psSession!=null||overlay.Active){Send(new {action="restore"});break;}
+                        overlay.VideoEditor=true;overlay.Begin();break;
                     case "overlay": overlay.Begin();break;
                     case "copy": Clipboard.SetText(msg["text"]);break;
                     case "open":
-                        var pick=new OpenFileDialog { Filter="图片或任务|*.jsonl;*.ndjson;*.flock;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.psd" };
+                        var pick=new OpenFileDialog { Filter="图片或任务|*.jsonl;*.ndjson;*.flock;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.psd;*.ai;*.json" };
                         int.TryParse(msg.TryGetValue("count",out var requestedCount)?requestedCount:"0",out int selectedCount);
                         if(pick.ShowDialog(this)==true)Open(pick.FileName,selectedCount);
                         break;
@@ -351,6 +357,12 @@ namespace CursorFlock
             if(file.FullName.StartsWith(@"\\") || (file.Attributes & FileAttributes.ReparsePoint)!=0 || file.Length>Limit)
                 throw new IOException("请选择 32 MB 内的本地普通文件");
             string ext=file.Extension.ToLowerInvariant().TrimStart('.');
+            if(ext=="json"){
+                if(file.Length>16*1024*1024)throw new IOException("时间轴文件不能超过 16 MB");
+                Send(new {action="cut",name=file.Name,text=File.ReadAllText(file.FullName,Encoding.UTF8),count});
+                return;
+            }
+            if(ext=="ai"){StartPhotoshop(file.FullName,count>0?count:48,true,true);return;}
             if(ext=="psd"&&Array.IndexOf(args,"--player")<0&&Array.IndexOf(args,"--overlay")<0){
                 StartPhotoshop(file.FullName,count>0?count:48,true);
                 return;

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <OutputType>WinExe</OutputType>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>latest</LangVersion>
@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Microsoft.CSharp"/>
+    <Content Include="../Resources/IllustratorReplay.jsx" Link="IllustratorReplay.jsx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Resources/Illustrator.jsx" Link="Illustrator.jsx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Resources/Photoshop.jsx" Link="Photoshop.jsx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../web/**/*" Link="web/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

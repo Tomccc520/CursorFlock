@@ -7,7 +7,7 @@
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import assert from 'node:assert/strict';
-import {readFile, mkdtemp, stat} from 'node:fs/promises';
+import {readFile, mkdtemp, stat, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -30,8 +30,17 @@ async function invoke(client,name,args,fail=false){
 }
 const a=await connect(), b=await connect();
 try {
-  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild']);
+  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild','flock_blender','flock_cut']);
   await a.ping();
+  const blend_path=resolve(workspace,'sample.blend');
+  await writeFile(blend_path,'BLENDER-v410');
+  const scene=await invoke(a,'flock_blender',{blend_path});
+  assert.deepEqual([scene.duration,scene.cursor_count,scene.player],[30,34,'not_opened']);
+  await invoke(a,'flock_blender',{blend_path,duration:17},true);
+  const cut=await invoke(a,'flock_cut',{draft_path:resolve('examples/editor.flockcut.json')});
+  assert.deepEqual([cut.tracks,cut.clips,cut.end_us,cut.player],[5,21,24000000,'not_opened']);
+  assert.equal(cut.record,undefined);
+  await invoke(a,'flock_cut',{draft_path:resolve('README.md')},true);
   const image_path=resolve('examples/orange.jpg');
   const show=await invoke(a,'flock_rebuild',{image_path,cursor_count:64});
   assert.equal(show.player,'record_only');
@@ -50,6 +59,15 @@ try {
   await invoke(a,'flock_rebuild',{image_path,cursor_count:65},true);
   await invoke(a,'flock_rebuild',{image_path:resolve('README.md')},true);
   // 真实 PSD 路径不产生含隐藏图层的记录，实时预览按层名强制走跟随模式。
+  const vector=resolve(workspace,'海报.ai');
+  await writeFile(vector,'%PDF-1.6');
+  const ai=await invoke(a,'flock_rebuild',{image_path:vector});
+  assert.equal(ai.effect,'illustrator');
+  assert.equal(ai.player,'not_opened');
+  assert.equal(ai.validation,'header_only');
+  assert.equal(ai.requires_calibration,true);
+  assert.equal(ai.record,undefined);
+  await invoke(a,'flock_rebuild',{image_path:vector,photoshop:true},true);
   const psd=await invoke(a,'flock_rebuild',{image_path:resolve('Tests/fixtures/test.psd'),cursor_count:40});
   assert.equal(psd.effect,'photoshop');
   assert.equal(psd.cursor_count,40);

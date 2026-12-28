@@ -82,12 +82,20 @@ TOOLS = [
          task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, effect=EFFECT, cursor_count=COUNT, **VISUAL),
     tool("flock_status", "以已知 task_id 查看记录的阶段与终态，供中断后继续。不会查询生成服务。", ["task_id"], task_id=TASK_ID),
     tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID, overlay=OVERLAY),
-    tool("flock_rebuild", "已有分层 PSD 直接传本机 .psd 原件，默认在 Photoshop 独立副本中多鼠标自上而下分批展示，不保存原稿。只有明确要求播放器内部演示时传 photoshop=false。普通成图用 rebuild 分块或 layers 模拟选区。",
-         ["image_path"], image_path={**VISUAL["image_path"],"description":"经授权的本机绝对路径。RGB 8 位 PSD 最多 32 MB，仅本机打开。PNG、JPEG、WebP 最多 8 MB，写入回放。"}, cursor_count=COUNT,
+    tool("flock_rebuild", "已有 .ai 直接传本机原件，默认在 Illustrator 副本内按可见对象自动分层回放，需框选一次绘图区。已有分层 PSD 直接传本机 .psd 原件，默认在 Photoshop 独立副本中多鼠标自上而下分批展示，不保存原稿。只有明确要求播放器内部演示时传 photoshop=false。普通成图用 rebuild 分块或 layers 模拟选区。",
+         ["image_path"], image_path={**VISUAL["image_path"],"description":"经授权的本机绝对路径。Illustrator .ai 或 RGB 8 位 PSD 最多 32 MB，仅本机打开。PNG、JPEG、WebP 最多 8 MB，写入回放。"}, cursor_count=COUNT,
          effect={**EFFECT,"enum":["rebuild","layers"],"description":"rebuild 逐块重建。layers 在原图框选并生成模拟图层列表，长图会边滚动边框选。"},
          collaboration=COLLABORATION,
          photoshop={"type":"boolean","description":"分层 PSD 默认在 PS 里回放，false 改为播放器内回放。普通图片不支持 true。"},
-         overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 仅校验文件头"})
+         overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 与 AI 仅校验文件头"}),
+    tool("flock_blender", "制作完成后在独立 Blender 进程里追加 .blend 第一场景，按可见对象装配回放，不保存、不录屏。仅处理已获授权的可信本地文件。",
+         ["blend_path"],blend_path={"type":"string","minLength":1,"maxLength":2048,"description":"可信本机 .blend 文件绝对路径"},
+         duration={"type":"integer","minimum":15,"maximum":60,"enum":[15,30,60],"default":30,"description":"15、30 或 60 秒"},
+         cursor_count={**COUNT,"default":34,"description":"主指针和辅助指针的总数上限，默认 34，最多 46"},
+         open_player={"type":"boolean","default":True,"description":"false 只检查文件类型和文件头，不启动 Blender"}),
+    tool("flock_cut", "剪映或 CapCut 完成后按时间轴回放。只读本机明文草稿或制作工具上报的时间清单。打开预览，用户确认轨道顺序和高度后框选时间轴。不会编辑工程或录屏。",
+         ["draft_path"],draft_path={"type":"string","minLength":1,"maxLength":2048,"description":"已授权的本机 draft_info.json、draft_content.json 或 *.flockcut.json 绝对路径，最多 16 MB。"},
+         cursor_count=COUNT,open_player={"type":"boolean","default":True,"description":"false 时只校验时间轴，不打开播放器"})
 ]
 SCHEMAS = {item["name"]:item["inputSchema"] for item in TOOLS}
 
@@ -243,20 +251,39 @@ def launch(path, overlay=False, cursors=None, photoshop=False, live=False, illus
             command+=["--ai-live" if illustrator else "--ps-live","--record",str(path),"--cursors",str(cursors)]
         elif cursors is not None:
             # PSD 只向本机播放器传文件路径，不复制原稿、隐藏图层或元数据到记录。
-            option=["--photoshop"] if photoshop else ["--overlay"] if overlay else []
+            option=["--illustrator"] if illustrator else ["--photoshop"] if photoshop else ["--overlay"] if overlay else []
             command=([str(app)] if WINDOWS else ["/usr/bin/open","-n",str(app),"--args"])
             command+=option+["--record",str(path),"--cursors",str(cursors)]
         if collaboration and (live or cursors is not None):
             command.append("--collaboration")
         elif photoshop or live:
             command.append("--precise")
-        if cursors is not None and not (live or photoshop):
+        if cursors is not None and not (live or photoshop or illustrator):
             command.append("--player")
         subprocess.Popen(command,start_new_session=not WINDOWS,
                          stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "open_requested"
     except OSError:
         return "open_failed"
+
+
+def present_illustrator(args):
+    """只校验本机文件头，画板内容和可见性由 Illustrator 在副本内处理。"""
+    path=Path(args["image_path"])
+    if not path.is_absolute():
+        raise ValueError("AI 需要本机绝对路径")
+    if args.get("overlay") or args.get("photoshop") or not args.get("collaboration",True):
+        raise ValueError(".ai 使用 Illustrator 协作回放，请勿指定普通悬浮、PS 回放或关闭协作")
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        attr=os.fstat(fp.fileno())
+        if not stat.S_ISREG(attr.st_mode) or not 0<attr.st_size<=32*1024*1024:
+            raise ValueError("请选择 32 MB 内的本地 AI 文件")
+        if not fp.read(16).startswith((b"%PDF-",b"%!PS-Adobe")):
+            raise ValueError("无法识别 .ai 文件头，请在 Illustrator 中打开后点 AI 回放")
+    count=args.get("cursor_count",48)
+    status=launch(path,cursors=count,illustrator=True,collaboration=True) if args.get("open_player",True) else "not_opened"
+    return {"source":str(path),"presentation":True,"effect":"illustrator","cursor_count":count,
+            "player":"not_opened" if status=="record_only" else status,"validation":"header_only","requires_calibration":True}
 
 
 def present_psd(args):
@@ -284,13 +311,110 @@ def present_psd(args):
             "player":"not_opened" if status=="record_only" else status,"validation":"header_only"}
 
 
+def find_blender():
+    """优先使用本机配置的绝对路径，默认从标准安装位置查找 Blender。"""
+    custom=os.environ.get("CURSORFLOCK_BLENDER")
+    if custom:
+        paths=[Path(custom).expanduser()]
+    elif WINDOWS:
+        base=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Blender Foundation"
+        paths=sorted(base.glob("Blender */blender.exe"),reverse=True)
+    else:
+        paths=[p/"Blender.app/Contents/MacOS/Blender" for p in (Path("/Applications"),Path.home()/"Applications")]
+    return next((p for p in paths if p.is_absolute() and p.is_file() and os.access(p,os.X_OK)),None)
+
+
+def present_blender(args):
+    """只在独立窗口追加场景，源路径作为数据传入，禁用工程自动脚本。"""
+    path=Path(args["blend_path"])
+    if not path.is_absolute() or path.suffix.lower()!=".blend":
+        raise ValueError("请选择可信本机 .blend 文件的绝对路径")
+    duration=args.get("duration",30)
+    if duration not in (15,30,60):
+        raise ValueError("请选择 15、30 或 60 秒")
+    count=min(46,args.get("cursor_count",34))
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        if not stat.S_ISREG(os.fstat(fp.fileno()).st_mode):
+            raise ValueError("请选择本地普通文件")
+        header=fp.read(16)
+        if len(header)<12 or not header.startswith((b"BLENDER",bytes.fromhex("28b52ffd"),bytes.fromhex("1f8b"))):
+            raise ValueError("无法识别 Blender 文件头")
+    result=dict(effect="blender_assembly",duration=duration,cursor_count=count,
+                player="not_opened",validation="header_only")
+    if args.get("open_player",True) and os.environ.get("CURSORFLOCK_NO_OPEN")!="1":
+        app=find_blender()
+        if app is None:
+            raise ValueError("找不到 Blender，请安装桌面版或配置 CURSORFLOCK_BLENDER")
+        script=Path(__file__).resolve().with_name("blender_replay.py")
+        if not script.is_file():
+            raise ValueError("请使用带有 blender_replay.py 的完整 CursorFlock")
+        command=[str(app),"--factory-startup","--disable-autoexec","--offline-mode",
+                 "--python",str(script),"--",str(path),str(duration),str(count)]
+        subprocess.Popen(command,start_new_session=not WINDOWS,stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        result["player"]="open_requested"
+    return result
+
+
+def present_cut(args):
+    """只校验时间边界和数量，MCP 返回汇总，不保存素材路径或文本。"""
+    path=Path(args["draft_path"])
+    if not path.is_absolute() or not (path.name.lower() in ("draft_info.json","draft_content.json") or path.name.lower().endswith(".flockcut.json")):
+        raise ValueError("请指定本机明文草稿或 .flockcut.json 的绝对路径")
+    limit=16*1024*1024
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        info=os.fstat(fp.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=limit:
+            raise ValueError("请选择 16 MB 内的本地时间清单")
+        try:
+            raw=fp.read(limit+1)
+            if len(raw)>limit:
+                raise ValueError()
+            data=json.loads(raw.decode("utf-8-sig"))
+        except (ValueError,RecursionError):
+            raise ValueError("无法读取草稿，请使用制作工具提供的明文时间清单 .flockcut.json") from None
+    tracks=data.get("tracks") if isinstance(data,dict) else None
+    if not isinstance(tracks,list):
+        raise ValueError("时间清单缺少 tracks")
+    lanes=clips=end=0
+    for track in tracks:
+        if not isinstance(track,dict) or not isinstance(track.get("segments"),list):
+            raise ValueError("轨道缺少 segments")
+        if not track["segments"]:
+            continue
+        lanes+=1
+        clips+=len(track["segments"])
+        if lanes>64 or clips>5000:
+            raise ValueError("每次最多 64 轨和 5000 个片段")
+        for segment in track["segments"]:
+            box=segment.get("target_timerange") if isinstance(segment,dict) else None
+            if not isinstance(box,dict):
+                raise ValueError("片段缺少 target_timerange")
+            start,duration=box.get("start"),box.get("duration")
+            if type(start)!=int or type(duration)!=int or start<0 or duration<=0 or start+duration>9007199254740991:
+                raise ValueError("时间应是微秒整数，起点非负且时长为正")
+            end=max(end,start+duration)
+    if not clips:
+        raise ValueError("时间轴为空")
+    count=args.get("cursor_count",48)
+    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
+    return {"effect":"cut_timeline","tracks":lanes,"clips":clips,"end_us":end,"cursor_count":count,
+            "requires_calibration":True,"player":"not_opened" if status=="record_only" else status}
+
+
 def invoke(name,args):
     """以任务 ID 隔离各工作流，并在同一文件锁内完成校验和追加。"""
     if name not in SCHEMAS:
         raise ValueError("未知的 CursorFlock 工具")
     validate(args,SCHEMAS[name])
+    if name=="flock_blender":
+        return present_blender(args)
+    if name=="flock_cut":
+        return present_cut(args)
     presentation=name=="flock_rebuild"
     start=name=="flock_start" or presentation
+    if presentation and Path(args["image_path"]).suffix.lower()==".ai":
+        return present_illustrator(args)
     if presentation and Path(args["image_path"]).suffix.lower()==".psd":
         return present_psd(args)
     if args.get("photoshop"):
@@ -404,7 +528,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.5.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.6.0"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

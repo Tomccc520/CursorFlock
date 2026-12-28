@@ -181,13 +181,14 @@ class PhotoshopFollow extends PhotoshopPass {
     }
     const id=Number(key);
     if(!Number.isSafeInteger(id)||!viewport)throw Error('PS 当前图层定位无效');
-    const recent=this.viewport===viewport?this.tasks.filter(a=>a.id!==id&&now-a.started<1800):[];
+    // Illustrator 每帧提供完整选区，撤选即移除。PS 只报告当前层，保留短时间内的连续操作。
+    const recent=!this.illustrator&&this.viewport===viewport?this.tasks.filter(a=>a.id!==id&&now-a.started<1800):[];
     this.viewport=viewport;
     this.tasks=[];
     this.add(id,label,box,0);
     this.tasks[0].started=now;
     const limit=this.collaboration?FollowRoles.maxLeads:4;
-    // Illustrator 同一帧的多选优先于旧位置。同一对象只占一个位置。
+    // Illustrator 同一帧的每个可见对象只占一个位置。
     for(const entry of selected.slice(0,limit-1)){
       const [slot,area,text]=entry.split(':'),key=Number(slot);
       if(!Number.isSafeInteger(key)||this.tasks.some(a=>a.id===key))continue;

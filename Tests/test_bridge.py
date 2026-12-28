@@ -47,6 +47,81 @@ class RecordTests(unittest.TestCase):
                     self.assertIn("-g",command)
                 self.assertEqual(status,"open_requested")
 
+    def test_blender_route(self):
+        """场景路径只是数据，不能成为可执行脚本或直接打开的可写原稿。"""
+        source=bridge.HOME/"相机 -P model.blend"
+        source.write_bytes(b"BLENDER17-01v050")
+        args={"blend_path":str(source)}
+        with patch.object(bridge,"find_blender",return_value=Path("/app/Blender")), \
+                patch.dict(os.environ,{"CURSORFLOCK_NO_OPEN":"0"}),patch.object(bridge.subprocess,"Popen") as launch:
+            info=bridge.invoke("flock_blender",dict(args,open_player=False))
+            self.assertEqual((info["duration"],info["cursor_count"],info["player"]),(30,34,"not_opened"))
+            for extra in (dict(duration=17),dict(duration=True),dict(cursor_count=0),
+                          dict(blend_path="path.blend"),dict(blend_path=str(source)+".py"),dict(script="p")):
+                with self.assertRaises(ValueError):
+                    bridge.invoke("flock_blender",{**args,**extra})
+            launch.assert_not_called()
+            result=bridge.invoke("flock_blender",dict(args,duration=60,cursor_count=64))
+            self.assertEqual(result["player"],"open_requested")
+            cmd=launch.call_args.args[0]
+            self.assertEqual(cmd[-4:],["--",str(source),"60","46"])
+            self.assertIn("--disable-autoexec",cmd)
+            self.assertIn("--factory-startup",cmd)
+            self.assertIn("--offline-mode",cmd)
+            self.assertEqual(Path(cmd[cmd.index("--python")+1]).name,"blender_replay.py")
+            self.assertEqual(source.read_bytes(),b"BLENDER17-01v050")
+            source.write_bytes(b"this is not a blend file")
+            with self.assertRaises(ValueError):
+                bridge.invoke("flock_blender",args)
+            launch.assert_called_once()
+
+    def test_cut_route(self):
+        """只读校验本地时间清单，不输出私人字段，错误输入不触发播放器。"""
+        source=bridge.HOME/"draft_info.json"
+        clip=dict(target_timerange=dict(start=20,duration=35),name="private")
+        source.write_text(json.dumps(dict(tracks=[dict(type="video",segments=[clip])])))
+        with patch.object(bridge,"launch",return_value="open_requested") as start:
+            args=dict(draft_path=str(source))
+            result=bridge.invoke("flock_cut",args)
+            self.assertNotIn("private",json.dumps(result))
+            self.assertEqual((result["end_us"],result["tracks"],result["clips"]),(55,1,1))
+            start.assert_called_once_with(source,cursors=48,collaboration=True)
+            start.reset_mock()
+            self.assertEqual(bridge.invoke("flock_cut",dict(args,open_player=False))["player"],"not_opened")
+            for invalid in (b"unreadable",b"{}",b'{"tracks":[]}',b'{"tracks":[{"segments":[null]}]}'):
+                source.write_bytes(invalid)
+                with self.assertRaises(ValueError):
+                    bridge.invoke("flock_cut",args)
+            start.assert_not_called()
+
+    def test_illustrator_route(self):
+        """仅原件回放使用 --illustrator，实时跟随必须单独显式请求。"""
+        path=bridge.HOME/"矢量 海报.AI"
+        path.write_bytes(b"%PDF-1.6")
+        with patch.object(bridge,"launch",return_value="open_requested") as start:
+            result=bridge.invoke("flock_rebuild",dict(image_path=str(path)))
+            self.assertEqual(result["effect"],"illustrator")
+            self.assertTrue(result["requires_calibration"])
+            start.assert_called_once_with(path,cursors=48,illustrator=True,collaboration=True)
+        for platform in ("darwin","win32"):
+            with self.subTest(platform=platform),patch.object(bridge.sys,"platform",platform), \
+                    patch.object(bridge,"WINDOWS",platform=="win32"),patch.object(Path,"is_file",return_value=True), \
+                    patch.dict(os.environ,{"CURSORFLOCK_NO_OPEN":"0"}),patch.object(bridge.subprocess,"Popen") as proc:
+                bridge.launch(path,cursors=48,illustrator=True,collaboration=True)
+                self.assertEqual(proc.call_args.args[0][-6:],["--illustrator","--record",str(path),"--cursors","48","--collaboration"])
+                bridge.launch(path,cursors=12,live=True,illustrator=True,collaboration=True)
+                self.assertEqual(proc.call_args.args[0][-6:],["--ai-live","--record",str(path),"--cursors","12","--collaboration"])
+        with patch.object(bridge,"launch") as launch:
+            result=bridge.invoke("flock_rebuild",dict(image_path=str(path),open_player=False))
+            self.assertEqual(result["player"],"not_opened")
+            for options in (dict(overlay=True),dict(photoshop=True),dict(collaboration=False)):
+                with self.assertRaises(ValueError):
+                    bridge.invoke("flock_rebuild",dict(image_path=str(path),**options))
+            path.write_bytes(b"not an ai file")
+            with self.assertRaises(ValueError):
+                bridge.invoke("flock_rebuild",dict(image_path=str(path)))
+            launch.assert_not_called()
+
     def test_psd_route(self):
         """已有分层原件默认进入 PS 协作版，只有指定播放器才留在本地独立回放。"""
         source = str(Path(__file__).resolve().parent / "fixtures/test.psd")

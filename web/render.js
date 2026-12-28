@@ -16,7 +16,7 @@ class Painter {
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.path=new Path2D(arrow);this.hits=[];
     this.paper=new Rebuild(document.getElementById('paper'));this.sprites=new Map();this.column=new ScrollRenderer(this);this.panel=new LayerPanel();}
   /** 按容器尺寸自适应图片比例。 */
-  resize(){
+  resize(standalone=false){
     const r=this.canvas.getBoundingClientRect();
     // 透明工作区只画指针，限制高分屏每帧清空与合成的像素，坐标仍是屏幕逻辑点。
     const ceiling=this.overlay==='pointers'?Math.max(1,Math.sqrt(3500000/Math.max(1,r.width*r.height))):2;
@@ -24,7 +24,7 @@ class Painter {
     if(this.w===r.width&&this.h===r.height&&this.ratio===scale)return;
     this.w=r.width;this.h=r.height;this.ratio=scale;this.sprites.clear();
     this.canvas.width=Math.round(r.width*scale);this.canvas.height=Math.round(r.height*scale);
-    this.c.setTransform(scale,0,0,scale,0,0);this.paper.resize(this.canvas,scale);this.column.reset();
+    this.c.setTransform(scale,0,0,scale,0,0);if(!standalone)this.paper.resize(this.canvas,scale);this.column.reset();
   }
   /** 仅缩放指针、轨迹与标签避让范围，箭头尖端和选框仍锚定原来的位置。 */
   pointerScale(config,k){

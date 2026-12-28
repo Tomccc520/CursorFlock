@@ -1,0 +1,155 @@
+{
+  "tracks": [
+    {
+      "type": "video",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 4000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 4000000,
+            "duration": 6000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 10000000,
+            "duration": 4000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 14000000,
+            "duration": 5000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 19000000,
+            "duration": 5000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 2000000,
+            "duration": 5000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 7000000,
+            "duration": 5000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 12000000,
+            "duration": 4000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 16000000,
+            "duration": 6000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 3000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 3000000,
+            "duration": 5000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 8000000,
+            "duration": 4000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 12000000,
+            "duration": 5000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 17000000,
+            "duration": 4000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 21000000,
+            "duration": 3000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "effect",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 1000000,
+            "duration": 7000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 8000000,
+            "duration": 7000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 15000000,
+            "duration": 8000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "audio",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 9000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 9000000,
+            "duration": 7000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 16000000,
+            "duration": 8000000
+          }
+        }
+      ]
+    }
+  ]
+}

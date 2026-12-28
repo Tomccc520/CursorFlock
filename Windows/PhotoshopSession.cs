@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 
 namespace CursorFlock
 {
-    /// 只通过本机 Photoshop COM 接口执行随包提供的 JSX。
+    /// 只通过本机 Adobe 软件的 COM 接口执行随包提供的 JSX。
     internal sealed class PhotoshopSession
     {
         readonly string path;
@@ -23,7 +23,7 @@ namespace CursorFlock
         internal readonly int Count;
         internal readonly bool Following, Illustrator, Team;
 
-        /// 空路径表示使用 Photoshop 当前活动文档。
+        /// 空路径表示使用目标软件的当前活动文档。
         internal PhotoshopSession(string source,int count,bool following=false,bool illustrator=false,bool team=false){
             Illustrator=illustrator;
             Team=team;
@@ -38,11 +38,11 @@ namespace CursorFlock
             string prog=name+".Application";
             var type=Type.GetTypeFromProgID(prog);
             if(type==null)throw new InvalidOperationException("未找到 "+name+" 桌面版或 COM 接口");
-            var script=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".jsx"));
+            var script=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Illustrator&&!Following?"IllustratorReplay.jsx":name+".jsx"));
             dynamic app=Following ? System.Runtime.InteropServices.Marshal.GetActiveObject(prog)
                                   : Activator.CreateInstance(type);
             try {
-                if(Illustrator)return Convert.ToString(app.DoJavaScript(script,new object[]{token}));
+                if(Illustrator)return Convert.ToString(app.DoJavaScript(script,Following?new object[]{token}:new object[]{path,token}));
                 if(token=="")app.BringToFront();
                 // 只允许已建立的协作副本使用播放器时间轴，跟随模式始终只读。
                 bool movie=Team&&!Following&&token!=""&&(PlaybackMode=="prepare"||PlaybackMode=="player");
@@ -73,8 +73,8 @@ namespace CursorFlock
             if(Following&&result=="wait"){Label=Region="";Bounds=null;return;}
             if(!Following&&result=="done"){Done=true;Label=Region="";return;}
             var fields=result.Split('|');
-            bool first=Team&&!Following&&token==""&&fields.Length==5;
-            if((fields.Length!=4&&!first)||!Regex.IsMatch(fields[0],Following ? @"^[0-9]+$" : @"^[0-9]+(,[0-9]+){5,2564}$"))
+            bool first=Team&&!Following&&!Illustrator&&token==""&&fields.Length==5;
+            if((fields.Length!=4&&!first)||!Regex.IsMatch(fields[0],Following ? @"^[0-9]+$" : Illustrator ? @"^[0-9]+(,[0-9]+){3,514}$" : @"^[0-9]+(,[0-9]+){5,2564}$"))
                 throw new InvalidOperationException(result.StartsWith("error|")?result.Substring(6):"设计软件没有返回有效的定位信息");
             if(first)Preview=await Task.Run(()=>PreviewData(fields[4]));
             var area=fields[3].Split(',');

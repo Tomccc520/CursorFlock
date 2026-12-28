@@ -44,7 +44,16 @@ $('quitPlayer').onclick=()=>{
   notice('播放已停止，可按 ⌘W 或 Ctrl+W 关闭此标签页');
 };
 let psLayer=null;
-$('psLink').hidden=$('psWatch').hidden=$('aiWatch').hidden=!native;
+if(native){
+  document.querySelector('.psdHint').textContent='PSD / AI /';
+  $('drop').textContent='松开以导入，PSD 和 AI 文件默认在对应的 Adobe 软件里回放';
+}
+/** 在副本内自动回放当前画板，跟随保持独立且默认关闭。 */
+$('aiLink').onclick=()=>{
+  notice('正在准备 Illustrator 副本，框选一次完整绘图区后自动播放');
+  native?.postMessage({action:'aiStart',count:String(config.count)});
+};
+$('aiLink').hidden=$('psLink').hidden=$('psWatch').hidden=$('aiWatch').hidden=!native;
 /** 只读跟随 Illustrator 多个选中对象，不向宿主发送编辑命令。 */
 $('aiWatch').onclick=()=>{
   native?.postMessage({action:'aiWatch',team:config.collaboration?'1':'0',count:String(config.count)});
@@ -64,6 +73,7 @@ $('overlay').hidden=!native;
 $('overlay').onclick=()=>native?.postMessage({action:'overlay'});
 const screenPainter=new Painter($('screen'));
 const adaptive=new AdaptivePlayback(savedAdaptive());
+const cutPanel=new CutPanel();
 let urgentFrame=true;
 const sample=makePoster();
 const config={collaboration:false,follow:true,count:Swarm.defaults,pointerSize:Swarm.defaultSize,labels:true,boxes:true,trails:true};
@@ -273,7 +283,7 @@ function updateMode(){
   $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
-  $('import').title=native?'PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
+  $('import').title=native?'AI 文件在 Illustrator 自动回放。PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
   if(!demo&&recordedImage&&current()?.image===loadedURL)fileInfo(recordedImage,'任务预览');
@@ -379,7 +389,7 @@ function syncPanel(f){
 /** 根据系统刷新节拍绘制，每个回调至多绘制一次。面板文字与滑条单独限频。 */
 function tick(now){
   raf=0;
-  if(document.hidden)return;
+  if(document.hidden||cutPanel.active)return;
   const liveMode=mode==='live';
   const linked=psLayer&&screenPainter.overlay==='pointers';
   if(!dirty&&!playing&&!liveMode&&!linked)return;
@@ -548,9 +558,10 @@ window.Flock={
   updates:native?ReleaseNotice.create($,{mac:!!mac,post:message=>native.postMessage(message)}):null,
   /** 等待 PS 切到前台时保留取消入口，退出后恢复正常控件。 */
   psWaiting(active){
+    $('cutLink').disabled=active;
     $('psWatch').dataset.waiting=active?'yes':'no';
     $('psWatch').textContent=active?'取消跟随':'PS 跟随';
-    $('psLink').disabled=$('aiWatch').disabled=active;
+    $('aiLink').disabled=$('psLink').disabled=$('aiWatch').disabled=active;
     $('overlay').disabled=active;
   },
   /** 跟随帧只绘制透明指针，与修改演示副本的回放回调分离。 */
@@ -560,8 +571,8 @@ window.Flock={
     psLayer.collaboration=config.collaboration;
     if(psLayer.observe(label,region,performance.now()))invalidate();
   },
-  /** 收到 PS 的确认才更换选框。完成后清空所有虚拟指针，保留 PS 原生画布。 */
-  psFrame(label,region,count,preview=''){
+  /** 收到设计软件的确认才更换选框。完成后清空所有虚拟指针，保留原生画布。 */
+  psFrame(label,region,count,preview='',illustrator=false){
     if(region&&!psLayer)setCrew(region.split(';')[1]?.includes(',')===true,false);
     if(region&&psLayer instanceof PhotoshopPass.Movie){
       try{psLayer.confirm(region);invalidate();}
@@ -578,10 +589,13 @@ window.Flock={
       }catch{assets=null;}
     }
     psLayer=region?(movie||new PhotoshopPass(label,region,count,psLayer,assets)):{finished:true,finishAt:performance.now()};
+    if(region&&illustrator)psLayer.span=Math.max(620,psLayer.span+280);
     invalidate();
   },
   /** 复用实时任务和回放。只在进入演示时从头播放，退出后恢复原有布局。 */
   overlay(style){
+    const cut=style==='cut';
+    if(cut)style='pointers';
     if(!style){psLayer=null;screenPainter.lastCrew=null;window.Flock.psWaiting(false);}
     screenPainter.overlay=style;
     document.body.classList.toggle('overlay',!!style);
@@ -590,7 +604,8 @@ window.Flock={
     screenPainter.column.reset();
     screenPainter.paper.prepare(null);
     screenPainter.c.clearRect(0,0,screenPainter.w,screenPainter.h);
-    if(style&&!psLayer&&mode!=='live'){seekTo(0);setPlaying(true);}
+    if(cut||!style)cutPanel.overlay(cut);
+    if(style&&!cut&&!psLayer&&mode!=='live'){seekTo(0);setPlaying(true);}
     invalidate();
   },
   receive(text,reset=false,replay=false){
@@ -629,6 +644,8 @@ function importFailure(name,error){
 }
 /** 统一处理拖放及粘贴的文件。 */
 function handleFile(file){
+  if(/\.json$/i.test(file?.name))return cutPanel.file(file);
+  if(/\.ai$/i.test(file?.name))return notice('请用桌面版的导入按钮选择 .ai，在 Illustrator 中自动回放');
   if(!file)return;
   (/\.(jsonl|ndjson|flock)$/i.test(file.name)?loadRecord(file):importImage(file)).catch(e=>importFailure(file.name,e));
 }
@@ -746,7 +763,7 @@ $('example').textContent=[
   {type:'done',message:'已导出',t:4100}
 ].map(e=>JSON.stringify(e)).join('\n');
 $('copy').onclick=()=>copyGuideText($('copy'),$('example'),'\n');
-/** 桌面版通过原生选择器把 PSD 直接交给 PS，浏览器和按住 Shift 的本地预览保留原入口。 */
+/** 桌面版通过原生选择器把 PSD 和 AI 文件交给对应软件，浏览器和按住 Shift 的本地预览保留原入口。 */
 $('import').onclick=e=>{
   if(native&&!e.shiftKey)native.postMessage({action:'open',count:String(config.count)});
   else $('imagefile').click();
@@ -796,7 +813,7 @@ $('more').onclick=()=>changeCount(1);
 $('less').onclick=()=>changeCount(-1);
 for(const key of ['labels','boxes','trails'])$(key).onchange=e=>{config[key]=e.target.checked;invalidate();};
 document.addEventListener('keydown',e=>{
-  if(e.target.id==='pointerSize'||e.target.id==='resetSize'||$('help').open||$('updatePanel').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
+  if($('cutDialog').open||e.target.id==='pointerSize'||e.target.id==='resetSize'||$('help').open||$('updatePanel').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
   if(e.key==='Escape'&&document.body.classList.contains('focus')||e.code==='KeyF')focusMode();
   if(mode==='live')return;
   if(e.code==='Space'){e.preventDefault();$('play').click();}
@@ -808,7 +825,7 @@ document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').hidden=t
 document.addEventListener('drop',e=>{e.preventDefault();$('drop').hidden=true;handleFile(e.dataTransfer.files[0]);});
 new ResizeObserver(()=>{screenPainter.resize();invalidate();}).observe($('stage'));
 document.addEventListener('visibilitychange',()=>{
-  lastTick=performance.now();adaptive.rest();
+  cutPanel.last=null;lastTick=performance.now();adaptive.rest();
   if(!document.hidden)invalidate();
 });
 setInterval(()=>{
@@ -822,6 +839,8 @@ if(native&&config.collaboration){demoCount=Crew.defaultCount;updateCount(demoCou
 win?.addEventListener('message',event=>{
   const m=event.data;
   switch(m.action){
+    case 'cutFocus':cutPanel.focus(m.visible);break;
+    case 'cut':cutPanel.open(m.text,m.name,m.count);break;
     case 'updateStart':window.Flock.updates.start(m);break;
     case 'updateResult':window.Flock.updates.finish(m.tag);break;
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
@@ -832,7 +851,7 @@ win?.addEventListener('message',event=>{
     case 'demo':$('longSample').click();break;
     case 'psWaiting':window.Flock.psWaiting(m.active);break;
     case 'psObserve':window.Flock.psObserve(m.label,m.region,m.count,m.illustrator);break;
-    case 'psFrame':window.Flock.psFrame(m.label,m.region,m.count,m.preview);break;
+    case 'psFrame':window.Flock.psFrame(m.label,m.region,m.count,m.preview,m.illustrator);break;
     case 'restore': window.Flock.overlay('');break;
   }
 });

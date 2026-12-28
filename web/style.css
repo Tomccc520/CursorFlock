@@ -161,6 +161,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Menlo,monospace;ba
 @media(max-height:790px){#steps{max-height:185px}}
 @media(max-height:730px){#steps{max-height:165px}}
 /* 窄窗口里优先显示 PS 跟随与回放，避免工具条压住模式标签。 */
+@media(max-width:1130px){.tag:has(+ .tools #aiLink:not([hidden])){top:58px}}
 @media(max-width:1060px){.tools:has(#psWatch:not([hidden])) .textTool{padding-inline:6px}}
 @media(max-width:970px){#stage:has(#psWatch:not([hidden])) .tag{top:56px}}
 @media(max-width:470px){.tools .textTool{font-size:11px;padding-inline:6px}.tools button{width:27px}.tag{padding:0 7px;font-size:11px}}
@@ -215,7 +216,7 @@ body.overlay main,body.overlay .workspace,body.overlay #stage{display:block;widt
 #help h2{font-size:24px;margin:14px 0 0;letter-spacing:-.5px}
 #help p{max-width:none;color:#c0bfca;margin:10px 0 16px}
 #help .intro{margin:7px 0 12px}
-.guideNav{display:flex;gap:24px}
+.guideNav{display:flex;gap:20px;flex-wrap:wrap;row-gap:0}
 .guideNav button{color:#b9b8c5;height:38px;border-radius:0;font-weight:600;border-bottom:2px solid transparent;padding:0 3px}
 .guideNav button[aria-pressed=true]{color:#c3afff;border-color:#b29bff}
 .promptBox{padding:16px 18px;background:#13141b;border:1px solid #3b3849;border-radius:0 12px 12px 12px}
@@ -277,3 +278,28 @@ body.overlay main,body.overlay .workspace,body.overlay #stage{display:block;widt
 .cast [aria-pressed=true]{background:#39344f;color:#e1d8ff;font-weight:600;box-shadow:inset 0 0 0 1px #b899ff35}
 .settings:has(#cooperate[aria-pressed=true]) #swatches{display:none}
 @media(max-height:790px){.cast{margin-block:6px}.cast button{height:25px}}
+/* 轨道校准只在打开剪辑回放时显示，悬浮层保留原生时间轴。 */
+#cutDialog{width:min(780px,94vw);max-height:92vh;padding:20px 24px}
+.cutBar,.cutRuler,#cutRows>div{display:flex;align-items:center;gap:10px}
+#cutTitle{font-size:18px;letter-spacing:-.3px}
+#cutTitle span{color:#b69ffe;margin-left:6px}
+#cutExit,#cutStart,#cutStatus,#cutRows select{margin-left:auto}
+#cutStatus{overflow-wrap:anywhere;text-align:right}
+#cutDialog small,#cutDialog p,.cutRuler{font-size:12px;color:#acafbd;line-height:1.6}
+#cutDialog .bad{color:#ff9885}
+#cutDialog .cutBar{margin-bottom:10px}
+#cutDialog button,#cutDialog select{font-size:13px}
+#cutDialog .primary{background:var(--primary);color:#171128}
+#cutDialog select,#cutPlay,#cutRows button{background:#2b2c34}
+.cutRuler{justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums}
+#cutCanvas{display:block;position:static;width:100%;height:clamp(144px,32vh,285px);background:#14161c;border-radius:8px;margin:4px 0 10px}
+#cutDialog #cutScrub{flex:1;min-width:48px;width:0}
+#cutPlay{min-width:54px}
+#cutTime{font-size:12px;font-variant-numeric:tabular-nums;color:#d0ccdb}
+#cutDialog summary{cursor:pointer;color:#bba7ff;font-size:13px}
+#cutRows{max-height:190px;overflow:auto;margin-top:8px}
+#cutRows>div{border-top:1px solid var(--line)}
+#cutDialog label{display:flex;justify-content:flex-start;gap:8px}
+#cutRows select,#cutRows button{height:27px;font-size:12px}
+@media(max-width:930px){.tools:has(#psWatch:not([hidden])) .textTool{padding-inline:4px;font-size:11px}.tools:has(#psWatch:not([hidden])){right:8px}}
+@media(max-width:560px){#cutDialog{padding:12px}.cutBar,#cutRows>div{gap:5px;flex-wrap:wrap}#cutStatus{width:100%;text-align:left}}

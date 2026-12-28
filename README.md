@@ -2,7 +2,9 @@
 
 *Turn AI Work into Visual Stories.*
 
-**v0.5.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-mac-arm64.zip) · [下载 10 秒 PS 回放效果预览](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-photoshop.mp4)
+**v0.6.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-mac-arm64.zip)
+
+[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-photoshop.mp4)
 
 **AI 负责制作真实源文件，CursorFlock 负责把制作过程可视化。**
 
@@ -16,13 +18,45 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 
 ![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
 
-### v0.5.0 使用提示
+### v0.6.0 使用提示
+
+- **新增三种回放**　Illustrator 使用演示副本，剪映 / CapCut 根据轨道时间定位，Blender 在独立窗口装配模型。打开「AI 提示词」可直接复制对应的请求。
 
 - **PS 协作回放**　主指针按图层分工，粉色对齐虚线跟随操作点。辅助指针沿弧线移动，等待 PS 确认时仍会活动。右侧「选区边框」控制对齐线，「移动轨迹」控制彩色拖尾。
 - **更新提醒**　从 v0.5.0 开始，正常打开 Mac 或 Windows 播放器时，每 24 小时最多自动查询一次本项目的 GitHub 正式版。右下角会显示「新版 v…」，点开可前往发布页。点击「检查更新」可手动查询，也可在面板里关闭自动检查。v0.4.0 及更早版本请先从上方链接手动更新一次。
 - **本地处理**　检查只请求公开版本信息，不上传图片、PSD 或任务记录，不自动下载或安装。浏览器版及命令行启动的演示不自动检查更新。断网仍可播放。
 
-上方视频用 37 层示例 PSD 和 Photoshop 回传的图层数据渲染，展示回放画布效果。回放时请保持 Photoshop 在前台，切回同一演示文档可以继续播放。
+演示视频展示回放效果。剪映视频在 CapCut 实录上合成光标与轨道揭开动画，Blender 视频用窗口实录与逐帧渲染的三维视口合成。两者都未录制 AI 的实际输入。PS 视频使用 37 层示例 PSD 和 Photoshop 回传的图层数据。回放时请保持 Photoshop 在前台，切回同一演示文档可以继续播放。
+
+## Blender 对象装配回放
+
+> 帮我用 Blender 制作可编辑的 3D 产品模型，机身、镜头和按钮分别建模。完成后交付 .blend，再用 CursorFlock 在 Blender 里做 30 秒鼠标群装配回放。
+
+需要 Blender 桌面版和 Python 3。在项目目录双击 Mac 的 `体验Blender回放.command` 或 Windows 的 `Blender-Replay.cmd`。首次运行在 `dist` 生成一台可编辑的示例相机。自有工程可用 `python3 Tools/preview_blender.py "/项目/产品.blend"`，Windows 用 `python`。安装位置非默认时将 `CURSORFLOCK_BLENDER` 设为 Blender 可执行文件绝对路径。已在 Mac Blender 5.3 验证，Windows 启动入口待实机验证。
+
+AI 调用 [flock_blender](docs/AI接入.md) 后，在独立 Blender 窗口按对象先后显示，视角转动时指针重新投影。默认 30 秒，视口左上角 CursorFlock 按钮可停止或重播。只打开可信本地工程，禁用自动脚本，不写回源文件。独立窗口关闭时不需要保存。
+
+只追加第一个场景，支持最多 512 个可见几何对象。默认大件优先，可用数值属性 `flock_order` 指定顺序。单个网格不会自动拆件。回放展示静态模型的装配效果，不代表制作历史，实体视图和最终渲染可能不同。不会自动录屏。
+
+## 剪映 / CapCut 轨道回放
+
+> 帮我用剪映或 CapCut 完成剪辑，交付可编辑草稿。制作时不用展示，完成后用 CursorFlock 按实际视频、字幕和音频轨道做 15 秒鼠标群回放。
+
+在桌面版点 **剪映回放 → 导入草稿**，选择明文 `draft_info.json`、`draft_content.json` 或 [时间清单](examples/editor.flockcut.json)。Mac 可双击 `体验剪映回放.command`，Windows 可双击 `Cut-Replay.cmd`。浏览器支持轨道示意预览。
+
+1. 按照作品时间显示视频、音频、文字、特效等轨道，可选择 15、30 或 60 秒。预览仅显示片段时间块，不播放素材。
+2. 在剪映或 CapCut 打开同一工程，让完整时间轴可见。按界面从上到下校准顺序、行高和可见轨道。保持水平滚动位置、缩放及面板布局不变。
+3. 点 **在剪映 / CapCut 回放**，切回剪辑软件，点 **框选时间轴**。从 0 秒框到作品最后片段末尾，覆盖选中的轨道，排除左侧名称和顶部标尺。默认用临时遮罩逐段揭开实际片段，关掉「逐段揭开时间轴」只显示光标。点 × 返回。
+
+展示按已完成的工程编排，不改动素材、不控制播放头、不录屏。录制操作历史或在制作时展示，需要制作工具另行提供事件。空轨会跳过，时间范围以文件中全部非空轨道的最后片段为准。复杂嵌套工程请导入目标时间线。不可直接读取的草稿需由制作工具提供时间清单。
+
+## 在 Illustrator 里自动分层回放
+
+> 连接 Adobe Illustrator，根据参考图制作可编辑的矢量海报，保留文字、路径和编组。制作时不用实时跟随。完成后检查并交付 .ai 原件，再用 CursorFlock 在 Illustrator 副本里从上到下自动分层回放。
+
+在 Mac 或 Windows 桌面版中导入本机 `.ai`，也可以先在 Illustrator 打开文档、切到目标画板，再点 **AI 回放**。等空白副本出现，点 **框选 AI 工作区**，框住包含灰色区域的完整绘图区，排除标尺、工具栏和面板。保持视图水平、窗口与缩放不变。光标可穿透，切出应用会暂停后续批次，点 × 停止。原件不会被保存或覆盖，未保存的演示副本可手动关闭。
+
+默认只回放当前画板内或与其相交的可见对象。底图优先，其余从上往下，每批最多 3 个。文字、路径和完整编组分别放入副本的独立图层，再按批显示。原始图层数与演示层数可能不同，复杂图层外观和嵌套层级可能有差异。一次最多 512 个对象，超过时建议先编组。回放是按作品编排的展示。仅在需要制作时看选区变化时，另选 **AI 跟随**。
 
 ## 在外部软件里开启协作展示
 
@@ -36,7 +70,9 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 | --- | --- |
 | Photoshop | 点 **PS 跟随** 后切回 PS。根据当前图层与视图自动定位，保留最近 1.8 秒内的目标。 |
 | Illustrator | 点 **AI 跟随** 后切回 Illustrator，点 **框选 AI 工作区**，框住包含灰色区域的完整绘图区，排除工具栏、标尺和面板。读取当前选择，支持多选。没有选择时清空指针。 |
-| 剪映、CAD、Blender 等 | 点 **悬浮展示** 并框选画布。由制作工具发送可见区域内的元素坐标，或使用演示动画。普通悬浮无法自动读取这些软件的对象。 |
+| 剪映 / CapCut | 点 **剪映回放**，按可读草稿或时间清单校准轨道和片段位置。 |
+| Blender | 通过 MCP 或项目脚本在独立视口自动装配回放。 |
+| CAD 等 | 点 **悬浮展示** 并框选画布。由制作工具发送可见区域内的元素坐标，或使用演示动画。普通悬浮无法自动读取这些软件的对象。 |
 
 跟随期间点击、拖动和滚轮仍交给原软件。PS 和 Illustrator 按实际视图更新坐标，不会主动缩放或平移。Illustrator 视图旋转需归零，移动窗口或调整面板后请在菜单栏或系统托盘重新框选。切到其他软件时悬浮层隐藏，点 × 可停止。AI 在后台直接写文件时，需要由 AI 上报进度，或在完成后回放。
 
@@ -103,15 +139,17 @@ AI 使用自己的设计工具制作和交付文件。CursorFlock 的 **PS 跟�
 
 ## Windows 与 Mac 快速上手
 
-**直接体验**　下载 [v0.5.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.5.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
+**直接体验**　下载 [v0.6.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.6.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
 
-PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。当前暂不解析 AI、剪映、CAD 或 Blender 工程。
+PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。AI 文件请使用 Illustrator 桌面回放，剪映请使用轨道回放。Blender 工程请使用独立回放脚本。当前暂不解析 CAD 工程。
 
 桌面版右上角 **×** 关闭播放器。悬浮画布旁的 **×** 关闭悬浮并返回播放器，设置条也可直接关闭软件。浏览器里 **×** 停止播放，关闭标签页使用 ⌘W 或 Ctrl+W。
 
 | 要做什么 | Windows 10/11 x64 预览版 | macOS 13+ Apple 芯片版 |
 | --- | --- | --- |
 | 打开播放器 | `Start.cmd` 或 `dist/Windows/CursorFlock.exe` | `体验群鼠重建.command` 或 `dist/CursorFlock.app` |
+| 剪映轨道示例 | `Cut-Replay.cmd` | `体验剪映回放.command` |
+| Blender 装配示例 | `Blender-Replay.cmd` | `体验Blender回放.command` |
 | 从空白生成五屏长图 | `Long-Image.cmd` | `体验长图跟随.command` |
 | 在其他软件上展示 | `Overlay.cmd` | `体验悬浮展示.command` |
 | 返回播放器 | 双击系统托盘的光标图标 | 点菜单栏光标图标或程序坞图标 |

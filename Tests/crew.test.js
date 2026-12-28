@@ -322,3 +322,26 @@ test('回放只显示一组主光标对齐线，框选和移动轨迹两个开�
     assert.equal(tails.length>0,trails);
   }
 });
+
+test('Illustrator 从多选快速切换到单选时立即移除旧对象，PS 仍保留最近操作',()=>{
+  const art=shapes(),live=new Pass.Follow(48);
+  live.collaboration=true;
+  live.illustrator=true;
+  /** 每次只传入宿主真实选区，统计下一帧的主光标。 */
+  function selected(objects,now){
+    const [,label,region]=query(objects);
+    live.observe(decodeURIComponent(label),region,now);
+    let points;
+    live.draw({w:1666,h:1227,draw({frame}){points=frame.agents;}},now+100,{collaboration:true});
+    return points;
+  }
+  const full=selected(art,0);
+  assert.equal(full.length,6);
+  assert.deepEqual(selected([art[1]],560).map(p=>p.slot),[full[1].slot]);
+  assert.deepEqual(selected([art[2]],1120).map(p=>p.slot),[full[2].slot]);
+  assert.deepEqual(selected([],1200),[]);
+  const ps=new Pass.Follow(48);
+  ps.observe('标题','0,0,.2,.2;1;view;1',0);
+  ps.observe('产品','.5,.5,.2,.2;2;view;2',560);
+  assert.equal(ps.tasks.length,2);
+});

@@ -14,6 +14,7 @@ private final class PickingPanel: NSPanel {
 
 /// 在单块显示器内用系统点坐标标记画布，不需要截取屏幕内容。
 private final class RegionView: NSView {
+    var minimumHeight: CGFloat = 96
     var picked: ((NSRect?) -> Void)?
     private var anchor: NSPoint?
     private var area = NSRect.zero
@@ -47,7 +48,7 @@ private final class RegionView: NSView {
         guard anchor != nil, let window else { return }
         mouseDragged(with: event)
         anchor = nil
-        guard area.width >= 96, area.height >= 96 else {
+        guard area.width >= 96, area.height >= minimumHeight else {
             area = .zero
             needsDisplay = true
             return
@@ -103,10 +104,12 @@ final class CanvasOverlay: NSObject {
     private var ready = false
     private var automaticRect: NSRect?
     private var manual = false
+    private var videoVisible = false
     var photoshop = false
     var following = false
     var illustrator = false
-    var followReady: Bool { ready && output?.isVisible == true && target?.bundleIdentifier == "com.adobe.illustrator" }
+    var videoEditor = false
+    var followReady: Bool { ready && output?.isVisible == true && target?.bundleIdentifier == "com.adobe.illustrator" && NSWorkspace.shared.frontmostApplication?.processIdentifier == target?.processIdentifier }
     var onFinish: (() -> Void)?
     /// 只允许在已框选的同一个 Photoshop 前台进程里继续添加图层。
     var canAdvance: Bool {
@@ -185,6 +188,7 @@ final class CanvasOverlay: NSObject {
     /// 移除选区与展示面板，防止旧回调再次把上一幅画面显示到桌面。
     private func clearPanels() {
         ready = false
+        videoVisible = false
         target = nil
         prompt?.orderOut(nil)
         prompt = nil
@@ -213,17 +217,17 @@ final class CanvasOverlay: NSObject {
         bg.wantsLayer = true
         bg.layer?.cornerRadius = 14
         bg.layer?.masksToBounds = true
-        let caption = NSTextField(labelWithString: illustrator ? "切到 Illustrator，框选整个绘图区，包含画板外灰色区域" : photoshop ? "Photoshop 联动 · 框选空白演示画布后将逐层搭建" : "先切到目标软件，再选展示方式并拖出画布范围")
+        let caption = NSTextField(labelWithString: videoEditor ? "切到剪映或 CapCut，框选完整时间轴上的轨道" : illustrator ? "切到 Illustrator，框选整个绘图区，包含画板外灰色区域" : photoshop ? "Photoshop 联动 · 框选空白演示画布后将逐层搭建" : "先切到目标软件，再选展示方式并拖出画布范围")
         caption.font = .systemFont(ofSize: 14, weight: .medium)
-        let note = NSTextField(labelWithString: illustrator ? "排除工具栏、标尺、滚动条和面板。移动窗口后请重新框选。" : photoshop ? "请保持画布位置与缩放，点 × 停止。原稿不会被保存或覆盖" : "展示时鼠标可穿透，点菜单栏光标图标返回")
+        let note = NSTextField(labelWithString: videoEditor ? "从 0 秒到最后片段末尾，不含标尺和轨道名。点 × 退出。" : illustrator ? "排除工具栏、标尺、滚动条和面板。移动窗口后请重新框选。" : photoshop ? "请保持画布位置与缩放，点 × 停止。原稿不会被保存或覆盖" : "展示时鼠标可穿透，点菜单栏光标图标返回")
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
-        let pointers = NSButton(title: illustrator ? "框选 AI 工作区" : photoshop ? "框选 PS 画布" : "仅鼠标群", target: self, action: #selector(pick(_:)))
+        let pointers = NSButton(title: videoEditor ? "框选时间轴" : illustrator ? "框选 AI 工作区" : photoshop ? "框选 PS 画布" : "仅鼠标群", target: self, action: #selector(pick(_:)))
         let both = NSButton(title: "鼠标和素材", target: self, action: #selector(pick(_:)))
         both.tag = 1
         let cancel = NSButton(title: "取消", target: self, action: #selector(finish))
         let quit = NSButton(title: "关闭软件", target: NSApp, action: #selector(NSApplication.terminate(_:)))
-        let actions = NSStackView(views: (photoshop || illustrator) ? [pointers, cancel, quit] : [pointers, both, cancel, quit])
+        let actions = NSStackView(views: (photoshop || illustrator || videoEditor) ? [pointers, cancel, quit] : [pointers, both, cancel, quit])
         actions.spacing = 10
         let stack = NSStackView(views: [caption, note, actions])
         stack.orientation = .vertical
@@ -242,6 +246,9 @@ final class CanvasOverlay: NSObject {
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { NSSound.beep(); return }
         if photoshop && app.bundleIdentifier != "com.adobe.Photoshop" { NSSound.beep(); return }
         if illustrator && app.bundleIdentifier != "com.adobe.illustrator" { NSSound.beep(); return }
+        if videoEditor && !["com.lemon.lvpro","com.lemon.lvoverseas"].contains(app.bundleIdentifier ?? "") {
+            NSSound.beep();return
+        }
         manual = photoshop
         material = !photoshop && button.tag == 1
         target = app
@@ -250,6 +257,7 @@ final class CanvasOverlay: NSObject {
         for screen in NSScreen.screens {
             let p = panel(screen.visibleFrame, picking: true)
             let region = RegionView(frame: NSRect(origin: .zero, size: p.frame.size))
+            if videoEditor { region.minimumHeight = 24 }
             region.picked = { [weak self] rect in
                 if let rect { self?.present(rect) } else { self?.finish() }
             }
@@ -287,11 +295,12 @@ final class CanvasOverlay: NSObject {
         installExitButton(rect)
         main.contentView = nil
         p.contentView = web
-        web.callAsyncJavaScript("window.Flock.overlay(style)", arguments: ["style":material ? "material" : "pointers"],
+        web.callAsyncJavaScript("window.Flock.overlay(style)", arguments: ["style":videoEditor ? "cut" : material ? "material" : "pointers"],
                                in: nil, in: .page) { [weak self, weak p] result in
             guard let self, let p, self.output === p else { return }
             guard case .success = result else { self.finish(); return }
             self.ready = true
+            self.videoVisible = true
             self.refresh()
         }
     }
@@ -301,6 +310,10 @@ final class CanvasOverlay: NSObject {
         guard let target else { return }
         if target.isTerminated { finish(); return }
         let matches = NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+        if videoEditor && ready && matches != videoVisible {
+            videoVisible = matches
+            web.callAsyncJavaScript("cutPanel.focus(visible)", arguments:["visible":matches],in:nil,in:.page,completionHandler:nil)
+        }
         if !matches {
             output?.orderOut(nil)
             exitPanel?.orderOut(nil)
@@ -321,6 +334,7 @@ final class CanvasOverlay: NSObject {
         photoshop = false
         following = false
         illustrator = false
+        videoEditor = false
         automaticRect = nil
         manual = false
         onFinish?()
