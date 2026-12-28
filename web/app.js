@@ -39,9 +39,11 @@ if(native)for(const link of document.querySelectorAll('a[data-project]')){
 $('overlay').hidden=!native;
 $('overlay').onclick=()=>native?.postMessage({action:'overlay'});
 const screenPainter=new Painter($('screen'));
+const adaptive=new AdaptivePlayback(savedAdaptive());
+let urgentFrame=true;
 const sample=makePoster();
 const config={follow:true,count:Swarm.defaults,pointerSize:Swarm.defaultSize,labels:true,boxes:true,trails:true};
-let source={img:sample,name:'Fresh Orange.png',boxes:regions(sample,true)};
+let source={img:sample,name:'Fresh Orange.png'};
 let mode='demo',playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,ms=0,duration=Swarm.duration;
 let log=Timeline.create(),lastTick=performance.now(),lastChange=lastTick,recordedImage,loadedURL,loadSerial=0;
 let toastTimer,oldKey='',serial=0,dirty=true,lastPercent='',nativeWatching=false,raf,watch,selectedImage=false;
@@ -89,7 +91,8 @@ function fileInfo(img,name){
 function current(){return mode==='demo'?showDemo(source.img):mode==='live'?log.frames.at(-1):Timeline.at(reel,ms);}
 let pendingSync=false;
 /** WebKit 会暂停被遮挡窗口的动画帧，独立同步新事件和图片，避免切回时显示旧进度。 */
-function invalidate(){
+function invalidate(urgent=true){
+  urgentFrame=urgentFrame||urgent;
   dirty=true;
   if(!pendingSync){
     pendingSync=true;
@@ -118,6 +121,27 @@ function updatePreview(url){
     if(key!==loadSerial)return;
     recordedImage=img;adjustReview();fileInfo(img,'任务预览');invalidate();
   }).catch(e=>{if(key===loadSerial)notice(e.message);});
+}
+/** 桌面端与网页共用调节逻辑，无法使用本地存储时默认开启。 */
+function savedAdaptive(){
+  if(mac)return window.flockAdaptive!==false;
+  try{return localStorage.getItem('cursorflock.adaptive')!=='false';}
+  catch{return true;}
+}
+/** 只显示档位目标，避免把设定的帧率当成实测数据。 */
+function showQuality(){
+  const status=$('quality');
+  status.dataset.level=adaptive.enabled?String(adaptive.level):'off';
+  status.textContent=adaptive.enabled?['流畅','均衡 · 30 帧','轻量 · 20 帧'][adaptive.level]:'已关闭';
+}
+/** 保存开关本身，自动降档不覆盖用户选择，也不会写入任务记录。 */
+function changeAdaptive(){
+  const value=$('adaptive').checked;
+  adaptive.setEnabled(value);
+  showQuality();invalidate();
+  if(mac){mac.postMessage({action:'adaptivePlayback',value});return;}
+  try{localStorage.setItem('cursorflock.adaptive',String(value));}
+  catch{ /* 本次会话仍然可用。 */ }
 }
 /** 恢复本机指针偏好，隐私模式不允许读取存储时仍可在会话内调节。 */
 function savedPointerSize(){
@@ -184,22 +208,22 @@ function seekTo(t){screenPainter.panel.selected=null;ms=clamp(t,0,duration);last
 function review(nextPace=Timeline.defaultPace(log)){
   if(!log.frames.length)return;
   snapshot={frames:log.frames.slice()};
-  pace=nextPace;
-  reel=Timeline.reelFor(snapshot,pace);
-  mode='review';duration=reel.duration;adjustReview();
+  mode='review';setPace(nextPace);
   seekTo(0);setPlaying(true);updateMode();
 }
-/** 切换节奏时定位到最近的已发生节点，保留暂停状态，不跳至未来的成果。 */
+/** 首播和切换节奏共用同一段时长计算。 */
+function setPace(next){
+  pace=next;reel=Timeline.reelFor(snapshot,pace);
+  duration=reel.duration;adjustReview();
+}
+/** 按事件序号二分定位，跳过的节点停在最近的已发生事件。 */
 function changePace(){
   const i=Timeline.indexAt(reel,ms);
-  if(i<0)return;
   const old=reel.frames[i],end=reel.frames[i+1]?.t??duration;
-  const ratio=clamp((ms-old.t)/Math.max(1,end-old.t),0,1);
-  pace=$('pace').value;
-  reel=Timeline.reelFor(snapshot,pace);
-  duration=reel.duration;adjustReview();
-  let j=0;
-  while(j+1<reel.frames.length&&reel.frames[j+1].sourceIndex<=old.sourceIndex)j++;
+  const ratio=old?clamp((ms-old.t)/Math.max(1,end-old.t),0,1):0;
+  setPace($('pace').value);
+  if(!old){seekTo(0);updateMode();return;}
+  const j=Timeline.indexAt(reel,old.sourceIndex,'sourceIndex');
   const from=reel.frames[j],to=reel.frames[j+1]?.t??duration;
   seekTo(from.t+(from.sourceIndex===old.sourceIndex?(to-from.t)*ratio:0));updateMode();
 }
@@ -262,7 +286,7 @@ function sidebar(f){
       b.className='step '+(done?'done':i===f.step?'active':'');
       if(done)em.innerHTML=icon('check',14);else em.textContent=i+1;
       span.textContent=s;b.append(em,span);
-      const target=isDemo||f.presentation?i*duration/f.steps.length:reel.frames.find(frame=>frame.step===i)?.t;
+      const target=isDemo||f.presentation?i*duration/f.steps.length:reel.stepTimes?.[i];
       b.disabled=mode==='live'||target==null;b.onclick=()=>seekTo(target);$('steps').append(b);
     }
     const active=$('steps').children[f?.step??0];
@@ -306,13 +330,23 @@ function syncPanel(f){
 /** 根据系统刷新节拍绘制，每个回调至多绘制一次。面板文字与滑条单独限频。 */
 function tick(now){
   raf=0;
+  if(document.hidden)return;
+  const liveMode=mode==='live';
+  if(!dirty&&!playing&&!liveMode)return;
+  const level=adaptive.level;
+  if(!adaptive.begin(now,urgentFrame||(!playing&&!liveMode))){
+    raf=requestAnimationFrame(tick);
+    return;
+  }
+  if(level!==adaptive.level)showQuality();
+  urgentFrame=false;
+  const started=performance.now();
   if(playing&&mode!=='live'){
     ms+=Math.max(0,now-lastTick)*Number($('speed').value);
     if(ms>=duration){if(loop)ms%=duration;else{ms=duration;setPlaying(false);}}
   }
   lastTick=now;
-  const f=current(),demoMode=mode==='demo',liveMode=mode==='live';
-  if(!dirty&&!playing&&!liveMode)return;
+  const f=current(),demoMode=mode==='demo';
   const panel=dirty||now-lastUI>=50||ms>=duration||mode==='review'&&f?.image!==loadedURL;
   dirty=false;
   if(!liveMode&&panel){
@@ -329,14 +363,18 @@ function tick(now){
   const rebuild=demoMode?ms/duration:Timeline.buildTime(f,buildNow,liveMode?Infinity:duration,previewSpan(f,layoutFor(image)));
   const layers=demoMode?effect==='layers':f?.effect==='layers'&&rebuild!=null;
   if(playing&&screenPainter.panel.selected)screenPainter.panel.selected=null;
-  screenPainter.draw({image,ms,rebuild,layers,frame:f,config,demo:demoMode,boxes:source.boxes,clock:motionClock,
+  const view=adaptive.settings(config,f?.agents.length||0);
+  screenPainter.draw({image,rebuild,layers,frame:f,config:view,clock:motionClock,
     previous:(liveMode?log:reel).frames[idx-1],lerp:delta/380,focus:document.body.classList.contains('focus')});
-  const assembling=rebuild!=null&&rebuild<1;
-  if((playing||liveMode&&f&&(assembling||delta<(f.terminal?650:10000)))&&!raf)raf=requestAnimationFrame(tick);
+  adaptive.record(performance.now()-started);
+  if(raf)return;
+  if(playing||liveMode&&Timeline.animateLive(f,rebuild,delta,screenPainter.overlay==='pointers',view))
+    raf=requestAnimationFrame(tick);
+  else adaptive.rest();
 }
 /** 首次导入长图优先显示分层，用户手选效果后保留选择。 */
 function setSource(img,name){
-  priorSource=null;source={img,name,boxes:regions(img)};selectedImage=true;
+  priorSource=null;source={img,name};selectedImage=true;
   effect=chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
   $('effect').value=effect;setFollow(true);
 }
@@ -362,7 +400,7 @@ function accept(lines,reset=false,fromDisk=false){
   if(historical&&next.frames.length)next.started=Date.now()-next.frames.at(-1).t;
   if(reset){log=next;reel={frames:[]};autoAgents=true;mode='live';setPlaying(false);updateMode();}
   const f=log.frames.at(-1);
-  if(reset||previous?.previewAt!==f?.previewAt||previous?.image!==f?.image)liveBuildAt=performance.now();
+  if(reset||previous?.previewIndex!==f?.previewIndex)liveBuildAt=performance.now();
   if(lines.trim()&&f){
     reportedAt=performance.now();elapsedAtUpdate=f.t;
     $('review').textContent=f.t>60000?'精华回放':'回放';
@@ -372,7 +410,8 @@ function accept(lines,reset=false,fromDisk=false){
 
   lastChange=performance.now();$('onboard').hidden=!!f;$('save').disabled=$('review').disabled=!f;
   $('summary').textContent=f?log.frames.length+' 条记录 · '+(f.terminal?(f.type==='done'?'已完成':'失败'):'跟随中'):'已连接，等待首条事件';
-  invalidate();
+  // 高频工作位置合并到下一次绘制，开始、终态和新图片仍立即刷新。
+  invalidate(reset||!!f?.terminal||previous?.previewIndex!==f?.previewIndex);
 }
 /** 读取已保存记录，失败时保留当前画面。 */
 async function loadRecord(file){
@@ -478,7 +517,7 @@ $('longSample').onclick=()=>{
   else{
     priorSource=source;
     if(!longSample)longSample=makeLongPoster(sample);
-    source={img:longSample,name:'Orange · 商品详情页',boxes:regions(longSample)};
+    source={img:longSample,name:'Orange · 商品详情页'};
   }
   setFollow(true);effect=priorSource?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
 };
@@ -599,6 +638,9 @@ function changeCount(change){
 $('pointerSize').oninput=e=>updatePointerSize(e.target.value);
 $('pointerSize').onchange=savePointerSize;
 $('resetSize').onclick=()=>{updatePointerSize(Swarm.defaultSize);savePointerSize();};
+$('adaptive').checked=adaptive.enabled;
+$('adaptive').onchange=changeAdaptive;
+showQuality();
 updatePointerSize(savedPointerSize());
 for(const btn of $('density').children)btn.onclick=()=>changeCount(Number(btn.dataset.count)-config.count);
 $('more').onclick=()=>changeCount(1);
@@ -616,7 +658,10 @@ document.addEventListener('dragover',e=>{e.preventDefault();$('drop').hidden=fal
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').hidden=true;});
 document.addEventListener('drop',e=>{e.preventDefault();$('drop').hidden=true;handleFile(e.dataTransfer.files[0]);});
 new ResizeObserver(()=>{screenPainter.resize();invalidate();}).observe($('stage'));
-document.addEventListener('visibilitychange',()=>{lastTick=performance.now();});
+document.addEventListener('visibilitychange',()=>{
+  lastTick=performance.now();adaptive.rest();
+  if(!document.hidden)invalidate();
+});
 setInterval(()=>{
   if(!document.hidden&&mode==='live'&&log.frames.length&&!log.frames.at(-1).terminal)showTiming();
 },1000);

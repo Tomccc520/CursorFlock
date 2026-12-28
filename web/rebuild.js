@@ -17,17 +17,21 @@ class Rebuild {
     this.ratio=ratio;this.canvas.width=canvas.width;this.canvas.height=canvas.height;
     this.c.setTransform(ratio,0,0,ratio,0,0);this.image=null;this.base=null;this.plan=null;
   }
+  /** 普通图片、长图分屏和分层选区共用同一套纹理取样与切分规则。 */
+  static tiles(image,start,height,count){
+    const sample=document.createElement('canvas');sample.width=sample.height=96;
+    const ctx=sample.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(image,0,start*image.height,image.width,height*image.height,0,0,96,96);
+    const data=ctx.getImageData(0,0,96,96).data,energy=new Float32Array(96*96);
+    for(let i=97;i<energy.length;i++)for(let k=i*4;k<i*4+4;k++)
+      energy[i]+=Math.abs(data[k]-data[k-4])+Math.abs(data[k]-data[k-384]);
+    return Swarm.divide(clamp(image.width/(image.height*height),.125,8),energy,count);
+  }
   /** 小尺寸像素分析只在首次显示该图片时运行。 */
   partition(image){
     if(image.parts)return image.parts;
     if(this.parts.has(image))return this.parts.get(image);
-    const thumb=document.createElement('canvas');thumb.width=thumb.height=96;
-    const c=thumb.getContext('2d',{willReadFrequently:true});c.drawImage(image,0,0,96,96);
-    const data=c.getImageData(0,0,96,96).data,energy=new Float32Array(96*96);
-    for(let i=97;i<energy.length;i++){
-      for(let k=i*4;k<i*4+4;k++)energy[i]+=Math.abs(data[k]-data[k-4])+Math.abs(data[k]-data[k-384]);
-    }
-    const parts=Swarm.divide(clamp(image.width/image.height,.125,8),energy);
+    const parts=Rebuild.tiles(image,0,1,48);
     this.parts.set(image,parts);return parts;
   }
   /** 对齐设备像素边缘，避免相邻裁片出现发丝状缝隙。 */
@@ -68,20 +72,21 @@ class Rebuild {
     const jobs=this.plan?.jobs,done=t==null||t>=.865;
     let n=0;
     if(!done)while(n<jobs.length&&t>=jobs[n].at+jobs[n].span)n++;
-    const key=done?'full':n+':'+light;
-    const c=this.c;
-    if(this.key!==key){
-      this.key=key;c.clearRect(0,0,this.canvas.width,this.canvas.height);
+    const key=done?'full':light+':'+transparent,c=this.c;
+    // 只增量合成连续完成的前缀。回拖、切换背景或换图时，恢复为空白再按原顺序重画。
+    if(this.key!==key||n<this.painted){
+      this.key=key;this.painted=0;
+      c.clearRect(0,0,this.canvas.width,this.canvas.height);
       if(done)c.drawImage(this.base,this.x,this.y,this.w,this.h);
-      else{
-        if(!transparent){
-          c.fillStyle=light?'#fff':'#202127';c.fillRect(this.x,this.y,this.w,this.h);
-          c.strokeStyle=light?'#969ba8':'#50535f';c.lineWidth=1;c.strokeRect(this.x,this.y,this.w,this.h);
-        }
-        for(let i=0;i<n;i++)this.put(c,jobs[i],1);
+      else if(!transparent){
+        c.fillStyle=light?'#fff':'#202127';c.fillRect(this.x,this.y,this.w,this.h);
+        c.strokeStyle=light?'#969ba8':'#50535f';c.lineWidth=1;c.strokeRect(this.x,this.y,this.w,this.h);
       }
     }
-    if(!done)for(let i=n;i<jobs.length;i++){
+    if(done)return;
+    for(let i=this.painted;i<n;i++)this.put(c,jobs[i],1);
+    this.painted=n;
+    for(let i=n;i<jobs.length;i++){
       const job=jobs[i];
       if(t<=job.at)continue;
       const f=Swarm.ease((t-job.at)/job.span);

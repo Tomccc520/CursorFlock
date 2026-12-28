@@ -20,15 +20,15 @@ function painter(){
 }
 
 /** 仅记录箭头位置和选区坐标，检查透明指针模式。 */
-function paint(frame,style='pointers',pointerSize){
+function paint(frame,style='pointers',pointerSize,width=800,height=500,previous,lerp=2){
   const calls=[],p=painter();
   Object.assign(p,{
-    w:800,h:500,overlay:style,panel:{},column:{reset(){}},paper:{prepare(){}},
+    w:width,h:height,overlay:style,panel:{},column:{reset(){}},paper:{prepare(){}},
     canvas:{parentElement:{classList:{contains:()=>false}}},
     c:{clearRect(){calls.push('clear');}},
     cursor(x,y,color,k){calls.push(pointerSize?[x,y,k]:[x,y]);},selection(rect){calls.push([...rect]);}
   });
-  p.draw({frame,config:{count:1,pointerSize,boxes:true,follow:true},lerp:2,clock:1000,rebuild:null,
+  p.draw({frame,config:{count:1,pointerSize,boxes:true,follow:true},previous,lerp,clock:1000,rebuild:null,
     image:frame.image,ms:1000,demo:false});
   return calls;
 }
@@ -68,3 +68,47 @@ test('长图群鼠重建在播放器与悬浮展示中都传递完整分屏布�
     assert.ok(layout.visible>0&&layout.visible<1);
   }
 });
+
+const property=require('./generate');
+property('任意悬浮画幅中，指针大小不改变锚点和选区，终态清空画面',int=>{
+  const w=100+int(3000),h=100+int(2000),x=int(101)/100,y=int(101)/100;
+  const frame={agents:[{id:'a',x,y,box:[x/2,y/2,.5,.5]}],image:{width:w,height:h*12}};
+  const size=50+int(21)*5;
+  const small=paint(frame,'pointers',50,w,h),big=paint(frame,'pointers',size,w,h);
+  assert.deepEqual(small[1],big[1]);
+  assert.deepEqual(small[2].slice(0,2),big[2].slice(0,2));
+  assert.ok(Math.abs(big[2][0]-w*x)<1e-8&&Math.abs(big[2][1]-h*y)<1e-8);
+  assert.ok(Math.abs(small[2][2]*size/50-big[2][2])<1e-9);
+  assert.equal(require('../web/swarm').pointerSize(size),size);
+  assert.deepEqual(paint({...frame,terminal:true}),['clear']);
+});
+
+property('同图同名指针从旧锚点过渡，更换预览后绝不引用上一张图的位置',int=>{
+  const step=int(100),frame={previewIndex:step,agents:[{id:'a',x:.45,y:.52}]};
+  const prior={previewIndex:step,agents:[{id:'a',x:int(70)/100,y:int(70)/100}]};
+  const view=paint(frame,'pointers',75,800,500,prior,0);
+  assert.deepEqual(view[1].slice(0,2),[prior.agents[0].x*800,prior.agents[0].y*500]);
+  prior.previewIndex=step-1;
+  assert.deepEqual(paint(frame,'pointers',75,800,500,prior,0),
+    paint(frame,'pointers',75,800,500,undefined,0));
+});
+
+const Adaptive=require('../web/adaptive');
+property('轻量悬浮展示保留原本可见的真实坐标，不改变任务和手动设置',(int,i)=>{
+  const p=painter(),control=new Adaptive(),calls=[];
+  const agents=Array.from({length:i%64+1},(_,n)=>({id:String(n),x:int(101)/100,y:int(101)/100}));
+  const config=Object.freeze({count:64,pointerSize:75,boxes:false,trails:true});
+  const original=JSON.stringify(agents);
+  Object.assign(p,{
+    w:800,h:500,overlay:'pointers',panel:{},column:{reset(){}},paper:{prepare(){}},
+    canvas:{parentElement:{classList:{contains:()=>false}}},c:{clearRect(){}},
+    cursor(x,y){calls.push([x,y]);},trail(){throw Error('降档时不应绘制轨迹');}
+  });
+  control.level=2;
+  p.draw({frame:{agents},config:control.settings(config,agents.length),lerp:2,clock:1000,rebuild:null});
+  assert.equal(calls.length,Math.max(16,agents.length));
+  agents.forEach(({x,y},j)=>{
+    assert.ok(Math.abs(calls[j][0]-x*800)<1e-8&&Math.abs(calls[j][1]-y*500)<1e-8);
+  });
+  assert.equal(JSON.stringify(agents),original);
+},64);

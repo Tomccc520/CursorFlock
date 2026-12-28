@@ -37,12 +37,35 @@ const LayerPass=(()=>{
     const t=Math.min(1,Math.max(0,(q-job.start)/(job.end-job.start)));
     return t*t*(3-2*t);
   }
+  /** 同一计划内每个选区的持续时间相同，开始和结束均有序，二分定位完成边界。 */
+  function completed(jobs,q){
+    let lo=0,hi=jobs.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(jobs[mid].end<=q)lo=mid+1;else hi=mid;
+    }
+    return lo;
+  }
+  /** 只遍历能吸引鼠标的时间窗口。同一组指针共享距离最近的任务，平局取先出现的选区。 */
+  function targets(jobs,q,count){
+    const team=Math.min(count,jobs.length,8),slots=new Array(team);
+    let first=completed(jobs,q);
+    while(first>0&&q-jobs[first-1].end<=.17)first--;
+    for(let j=first;j<jobs.length;j++){
+      const job=jobs[j];
+      if(job.start-q>.17)break;
+      const distance=Math.max(job.start-q,q-job.end,0),i=j%team;
+      if(!slots[i]||distance<slots[i].distance)slots[i]={job,distance};
+    }
+    return slots;
+  }
   /** 支持跳转、倒放和暂停，图层只在对应选区松开时入列。 */
   function state(jobs,q){
-    let done=0;
-    while(done<jobs.length&&jobs[done].end<=q)done++;
-    return {done,active:jobs.filter(j=>j.start<=q&&q<j.end)};
+    const done=completed(jobs,q);
+    let end=done;
+    while(end<jobs.length&&jobs[end].start<=q)end++;
+    return {done,active:jobs.slice(done,end)};
   }
-  return {schedule,rect,state,reveal};
+  return {schedule,rect,state,reveal,completed,targets};
 })();
 if(typeof module!=='undefined')module.exports=LayerPass;

@@ -10,7 +10,7 @@ class LayerPanel {
   /** 图层显隐以预览图为单位保存，切换图片时释放上一张图的缩略图。 */
   constructor(){
     this.container=document.getElementById('layerList');
-    this.hidden=new Set();this.done=0;this.selected=null;
+    this.hidden=new Set();this.revision=0;this.done=0;this.selected=null;
   }
   /** 按整图坐标裁切一个缩略图，显示框选名称与对应指针颜色。 */
   row(job){
@@ -23,6 +23,7 @@ class LayerPanel {
     eye.setAttribute('aria-pressed',!this.hidden.has(job.id));
     eye.onclick=()=>{
       if(this.hidden.has(job.id))this.hidden.delete(job.id);else this.hidden.add(job.id);
+      this.revision++;
       eye.setAttribute('aria-pressed',!this.hidden.has(job.id));invalidate();
     };
     entry.className='layerEntry';entry.title='定位到「'+job.label+'」的选区';
@@ -35,8 +36,7 @@ class LayerPanel {
     title.textContent=job.label;
     entry.append(thumb,title);
     entry.onclick=()=>{
-      if(mode==='live'){this.selected=job;invalidate();return;}
-      if(mode==='review'&&!current()?.presentation){this.selected=job;invalidate();return;}
+      if(mode==='live'||mode==='review'&&!current()?.presentation){this.selected=job;invalidate();return;}
       setPlaying(false);setFollow(true);
       seekTo(duration*(job.end+.00001)/this.count);
       this.selected=job;
@@ -46,7 +46,7 @@ class LayerPanel {
   /** 正播逐行加入，回拖时移除尚未完成的选区，避免显示未来图层。 */
   update(im,jobs,n,count){
     if(this.image!==im){
-      this.image=im;this.container.replaceChildren();this.done=0;this.hidden.clear();this.selected=null;
+      this.release();this.image=im;
     }
     this.count=count;
     if(this.done===n&&this.total===jobs.length)return;
@@ -59,6 +59,6 @@ class LayerPanel {
   }
   /** 离开图片时移除界面引用，不保留上一次预览的数据。 */
   release(){
-    this.image=null;this.selected=null;this.done=0;this.total=0;this.hidden.clear();this.container.replaceChildren();
+    this.image=null;this.selected=null;this.done=0;this.total=0;this.hidden.clear();this.revision++;this.container.replaceChildren();
   }
 }

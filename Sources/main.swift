@@ -30,7 +30,11 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        // 仅在本机记忆指针大小，不持久化网页数据和图片。
+        // 本机只记忆显示偏好，不持久化网页数据和图片。
+        if UserDefaults.standard.object(forKey: "adaptivePlayback") as? Bool == false {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "window.flockAdaptive=false", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         let size = UserDefaults.standard.integer(forKey: "pointerSize")
         if (50...150).contains(size) {
             config.userContentController.addUserScript(WKUserScript(
@@ -235,6 +239,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             else if let flag=CommandLine.arguments.firstIndex(of:"--analyze"), flag+1 < CommandLine.arguments.count {
                 // 路径由启动命令显式传入，复用界面的图片解码及本机识别逻辑。
                 open(URL(fileURLWithPath:CommandLine.arguments[flag+1]),runVision:true)
+            }
+        case "adaptivePlayback":
+            if let enabled = payload["value"] as? Bool {
+                UserDefaults.standard.set(enabled, forKey: "adaptivePlayback")
             }
         case "pointerSize":
             if let size = payload["value"] as? Int, (50...150).contains(size), size % 5 == 0 {

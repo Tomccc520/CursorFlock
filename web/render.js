@@ -9,49 +9,7 @@
 const palette=['#a188ff','#32d5b2','#fc6b91','#59adff','#ffc754','#be77ee','#ff854e','#72df72','#f768c2','#60ddeb','#fb6158','#b6d840'];
 const tones=Array.from({length:Swarm.limit},(_,i)=>palette[i%palette.length]);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-const smooth=x=>x*x*(3-2*x);
 const arrow='M0 0L8 23L11.7 13.7L21.5 10Z';
-/** 从低分辨率亮度梯度估计各区域的视觉重心。这里只为演示取点，不进行语义推断。 */
-function regions(image, sample=false){
-  if(sample)return [[.31,.242,.414,.576],[.05,.085,.899,.19],[.065,.553,.347,.316],[.66,.31,.293,.382],[.045,.9,.32,.066],[.683,.67,.206,.196]];
-  const a=document.createElement('canvas');a.width=a.height=96;
-  const c=a.getContext('2d',{willReadFrequently:true});c.drawImage(image,0,0,96,96);
-  const data=c.getImageData(0,0,96,96).data;
-  /** 估算边缘对比度，兼顾透明轮廓。 */
-  function grad(i,j){return Math.abs(data[i]-data[j])+Math.abs(data[i+1]-data[j+1])+Math.abs(data[i+2]-data[j+2])+Math.abs(data[i+3]-data[j+3]);}
-  return [[.5,.49,.5,.57],[.48,.175,.74,.18],[.22,.67,.29,.31],[.8,.44,.25,.32],[.55,.873,.59,.14],[.78,.79,.26,.22]].map(([cx,cy,w,h])=>{
-    let sx=0,sy=0,total=0;
-    for(let y=1;y<95;y++)for(let x=1;x<95;x++){
-      const i=(y*96+x)*4,dx=(x/96-cx)/w,dy=(y/96-cy)/h;
-      const k=(1+grad(i,i-4)+grad(i,i-384))*Math.exp(-6*(dx*dx+dy*dy));
-      sx+=x*k;sy+=y*k;total+=k;
-    }
-    return [clamp(sx/total/96-w/2,.01,.99-w),clamp(sy/total/96-h/2,.01,.99-h),w,h];
-  });
-}
-/** 根据阶段生成各自独立、可随时间轴精确定位的操作路径。 */
-function simulated(id,ms,boxes){
-  const index=id%6,offset=Math.floor(id/6);
-  const labels=[
-    ['分析主体','寻找标题','检查细节','扫描背景','定位文案','识别装饰'],
-    ['勾勒主体','校对标题','提取前景','检查边缘','框选文字','定位图形'],
-    ['核对边界','提取标题','检查纹理','处理装饰','提取文案','对齐图标'],
-    ['保留主体','分离底色','提取阴影','填补背景','检查留白','细化边缘'],
-    ['主体图层','标题图层','前景图层','背景图层','文案图层','装饰图层']
-  ];
-  const step=Math.min(4,Math.floor(ms/4000));
-  const box=boxes[index], [x,y,w,h]=box;
-  const f=ms/1000;
-  const q=offset*1.527+f*(.75+.035*index)+[1.32,3.65,.67,2.47,2.9,1.72][index];
-  const points=[[0,0],[1,0],[1,1],[0,1],[0,0]];
-  const n=Math.floor(q%4),a=smooth(q%1);
-  const u=points[n][0]*(1-a)+points[n+1][0]*a;
-  const v=points[n][1]*(1-a)+points[n+1][1]*a;
-  const drift=Math.sin(f*3+index)*.025;
-  const focused=[1,0,1,3,0][step]===index || (step===2&&index===4);
-  const px=x+w*clamp(u+drift,0,1),py=y+h*clamp(v-drift,0,1);
-  return {x:px,y:py,box:!offset&&(focused||step===4)?box:null,label:offset?null:labels[step][index],pulse:offset?1:q%1};
-}
 /** 画布在屏幕缩放变化时使用真实像素，所有交互坐标仍使用 CSS 像素。 */
 class Painter {
   /** 初始化可复用的箭头路径。 */
@@ -190,7 +148,10 @@ class Painter {
     const list=[];let boxes=0;
     c.save();c.globalAlpha=1-Swarm.ease((t-.89)/.08);
     for(let i=0;i<count;i++){
-      const p=Swarm.point(plan,i,t),x=l+w*p.x,y=top+h*p.y,color=tones[i];
+      const p=Swarm.point(plan,i,t);
+      // 不重新分配工作，仍显示正在拖框的指针，避免重建途中素材跳变。
+      if(i>=(config.visible??count)&&!p.job)continue;
+      const x=l+w*p.x,y=top+h*p.y,color=tones[i];
       if(config.trails){
         const old=Swarm.point(plan,i,Math.max(0,t-.0065));
         this.trail(x,y,l+w*old.x,top+h*old.y,color,scale);
@@ -210,14 +171,14 @@ class Painter {
   }
   /** 绘制一帧。AI 事件仅提供真实状态，装饰性指针不会增加任务进度。 */
   draw(view){
-    const {image,ms,frame,config,demo,boxes,clock,previous,lerp,focus,rebuild}=view;
+    const {image,frame,config,clock,previous,lerp,focus,rebuild}=view;
     const c=this.c,W=this.w,H=this.h;c.clearRect(0,0,W,H);
     if(!W||!H)return;
     if(!view.layers&&this.panel.image)this.panel.release();
     if(!frame){this.column.reset();this.paper.prepare(null);return;}
     const floating=!!this.overlay,pointers=this.overlay==='pointers';
     // 真实定位按用户框出的可见画布投影，不假设目标软件已经按播放器节奏滚动。
-    const direct=pointers&&!demo&&rebuild==null;
+    const direct=pointers&&rebuild==null;
     if(direct&&(!frame.agents.length||frame.terminal))return;
     const pad=floating?0:focus?15:W<540?48:56;
     const scale=image?Math.max(.00001,Math.min((W-2*(floating?0:focus?16:36))/image.width,(H-pad*2)/image.height)):1;
@@ -246,7 +207,7 @@ class Painter {
       if(config.boxes)this.selection([l,t+page.top*h,w,h*layout.visible],tones[0],clock);
       return;
     }
-    const track=story&&!demo&&!active&&(frame.focusY!=null||frame.agents.length);
+    const track=story&&!active&&(frame.focusY!=null||frame.agents.length);
     let crop=null;
     if(story&&(active||track)){
       this.paper.prepare(null);
@@ -255,8 +216,8 @@ class Painter {
       if(active){column.draw(rebuild,config,k,light);return;}
       // 镜头与指针使用同一缓动时钟。只跟随真实工作坐标，事件进度保持原值。
       const target=frame.focusY??frame.agents[0].y;
-      const prior=previous?.previewAt===frame.previewAt?(previous?.focusY??previous?.agents[0]?.y??target):target;
-      const center=prior+(target-prior)*smooth(clamp(lerp,0,1));
+      const prior=previous?.previewIndex===frame.previewIndex?(previous?.focusY??previous?.agents[0]?.y??target):target;
+      const center=prior+(target-prior)*Swarm.ease(lerp);
       const top=ScrollStory.topFor(story,center);
       if(!pointers)column.base(top,1,light);
       l=column.x;w=column.w;h=column.h/story.visible;t=column.y-top*h;
@@ -264,22 +225,25 @@ class Painter {
       c.save();c.beginPath();c.rect(0,crop.y,W,column.h);c.clip();
     }else{
       this.column.reset();
-      this.paper.prepare(image,l,t,w,h,config.count,active);
+      this.paper.prepare(direct?null:image,l,t,w,h,config.count,active);
       if(image&&!pointers)this.paper.paint(c,rebuild,light,floating);
     }
     if(!image&&!floating){
       this.drawStatus(frame);this.hits.push([W*.26,H*.5-70*k,W*.48,165*k]);
     }
     if(active){this.rebuild(rebuild,config,k);return;}
-    const fallback=!demo&&!frame.agents.length;
-    const count=config.count;
+    const fallback=!frame.agents.length;
+    const count=config.visible??config.count;
     const size=this.pointerScale(config,k)*clamp(1.14-Math.sqrt(count)*.061,.56,1);
-    const prior=new Map(previous?.agents.map(a=>[a.id,a]));
-    const list=[];
+    // 新图使用新的坐标系，不从旧图的同名锚点飞入。
+    const prior=previous?.previewIndex===frame.previewIndex&&previous?.agents;
+    if(this.oldAgents!==prior){
+      this.oldAgents=prior;this.byID=prior?new Map(prior.map(a=>[a.id,a])):null;
+    }
+    const list=[],byID=this.byID;
     for(let i=0;i<count;i++){
       /** 同一条曲线采样两次，避免每个轨迹重复计算十几次。 */
       function point(before){
-        if(demo)return simulated(i,Math.max(0,ms-before),boxes);
         if(fallback){
           const angle=(clock-before)/4600+2*Math.PI*i/count;
           const radius=.47+.075*Math.sin(i*8.7+(clock-before)/940);
@@ -289,8 +253,8 @@ class Painter {
         }
         // 额外指针只沿已报告的选区边缘协作。没有框时停留在真实锚点附近。
         const root=frame.agents[i%frame.agents.length],helper=i>=frame.agents.length;
-        const cur=root,old=prior.get(cur.id)||{x:clamp(cur.x+(cur.x>.5?-.13:.13),0,1),y:clamp(cur.y+(i%2?.1:-.1),0,1)};
-        const f=smooth(clamp(lerp-before/380,0,1));
+        const cur=root,old=byID?.get(cur.id)||{x:clamp(cur.x+(cur.x>.5?-.13:.13),0,1),y:clamp(cur.y+(i%2?.1:-.1),0,1)};
+        const f=Swarm.ease(lerp-before/380);
         const bend=Math.sin(f*Math.PI)*(i%2?.12:-.12);
         const dx=cur.x-old.x,dy=cur.y-old.y;
         const px=clamp(old.x+dx*f-dy*bend,0,1),py=clamp(old.y+dy*f+dx*bend,0,1);
@@ -317,7 +281,7 @@ class Painter {
         const b=point(85);
         this.trail(x,y,l+b.x*w,t+b.y*h,color,size);
       }
-      this.hits.push([x-3,y-3,26*size,29*size]);list.push({...a,x,y,color,helper:!demo&&!fallback&&i>=frame.agents.length});
+      this.hits.push([x-3,y-3,26*size,29*size]);list.push({...a,x,y,color,helper:!fallback&&i>=frame.agents.length});
     }
     let labels=0;
     for(const {x,y,pulse,color,label,helper} of list){

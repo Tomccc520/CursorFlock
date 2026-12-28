@@ -235,3 +235,22 @@ body.overlay main,body.overlay .workspace,body.overlay #stage{display:block;widt
   #help .promptBox{padding:12px 16px}
   #help .intro{margin-bottom:4px}
 }
+
+/* 品牌副标题与性能状态均位于画布外，悬浮时随控制栏隐藏。 */
+.brand small,.tagline{display:block;font-size:11px;letter-spacing:.2px;font-weight:450;color:#aaa9b6;margin-top:3px}
+.tagline{margin-top:-3px;color:#b4afc8;letter-spacing:.32px}
+.adaptiveControl{gap:6px}
+#quality{margin-left:auto;margin-right:4px;font-size:11px;color:#70dfbf;font-variant-numeric:tabular-nums}
+#quality[data-level="1"],#quality[data-level="2"]{color:#c3afff}
+#quality[data-level="off"]{color:var(--dim)}
+@media(max-width:480px){.brand small{display:none}}
+@media(min-width:741px){
+  .settings label{height:30px}
+  #layerList{height:clamp(84px,100vh - 635px,200px)}
+  #steps{max-height:clamp(112px,100vh - 606px,215px)}
+}
+@media(min-width:741px) and (max-height:730px){
+  .settings label{height:27px}
+  #layerList{height:clamp(72px,100vh - 544px,140px)}
+  #steps{max-height:clamp(100px,100vh - 489px,165px)}
+}

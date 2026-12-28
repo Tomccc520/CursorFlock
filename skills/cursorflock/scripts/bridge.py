@@ -189,20 +189,23 @@ def latest(fp):
     end=fp.seek(0,os.SEEK_END)
     if not 0 < end <= LIMIT:
         raise ValueError("任务文件尺寸异常")
-    fp.seek(end-1)
-    if fp.read(1)!=b"\n":
-        raise ValueError("记录末行未写完")
+    # 文件在锁内以无缓冲模式打开，readline 会逐字节读取大图。
+    # 从尾部按块查找换行，最后一次性读取整行，避免逐字节系统调用。
     pos=end-1
-    while pos>0:
-        size=min(65536,pos)
-        pos-=size
-        fp.seek(pos)
-        idx=fp.read(size).rfind(b"\n")
-        if idx>=0:
-            pos+=idx+1
+    while pos:
+        start=max(0,pos-65536)
+        fp.seek(start)
+        block=fp.read(pos-start)
+        pos=start
+        boundary=block.rfind(b"\n")
+        if boundary>=0:
+            pos+=boundary+1
             break
     fp.seek(pos)
-    return json.loads(fp.readline())
+    line=fp.read(end-pos)
+    if len(line)!=end-pos or not line.endswith(b"\n"):
+        raise ValueError("记录末行未写完")
+    return json.loads(line.decode("utf-8"))
 
 
 def launch(path, overlay=False):

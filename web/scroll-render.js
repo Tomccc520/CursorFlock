@@ -9,12 +9,12 @@
 /** 在可见窗口内绘制长图，始终只保留当前分段和下一分段的分工表。 */
 class ScrollRenderer {
   /** 底图和交互层复用普通播放器的两个画布。 */
-  constructor(painter){this.p=painter;this.pages=new Map();}
+  constructor(painter){this.p=painter;this.pages=new Map();this.plans=new WeakMap();}
   /** 离开长图时释放页缓存，防止普通预览残留底图。 */
   reset(){
     if(!this.image)return;
     this.p.paper.c.clearRect(0,0,this.p.w,this.p.h);
-    this.jobs=this.image=this.texture=this.cachedTexture=this.thumb=this.key=this.nav=null;this.pages.clear();
+    this.jobs=this.image=this.texture=this.cachedTexture=this.thumb=this.mini=this.key=this.nav=null;this.pages.clear();
   }
   /** 以可见屏而非整幅长图分配像素。图片导航缩略图只需要一个小画布。 */
   setup(image,spec,count,pad){
@@ -24,10 +24,6 @@ class ScrollRenderer {
     const h=p.overlay==='pointers'?p.h:w*ratio,x=(p.w-w)/2,y=(p.h-h)/2;
     if(this.image!==image||w!==this.w||h!==this.h||x!==this.x||y!==this.y||d!==this.d||count!==this.count){
       this.reset();Object.assign(this,{image,spec,count,x,y,w,h,d});
-      this.texture=document.createElement('canvas');
-      this.texture.width=Math.max(1,Math.round(w*d));this.texture.height=Math.max(1,Math.round(h*d));
-      this.thumb=document.createElement('canvas');this.thumb.width=96;this.thumb.height=Math.min(1024,Math.round(96*image.height/image.width));
-      this.thumb.getContext('2d').drawImage(image,0,0,this.thumb.width,this.thumb.height);
     }
     // 先把小地图和页码计入避让区域，指针放大时标签也不会压住导航。
     if(spec.count>1&&!p.overlay){
@@ -35,26 +31,18 @@ class ScrollRenderer {
       const gap=(p.w-w)/2,wide=gap>78;
       const nx=x+w+(wide?(gap-nw)*.5:7),ny=(p.h-nh)*.5;
       this.nav={x:nx,y:ny,w:wide?nw:4,h:nh,wide};
+      if(wide&&!this.thumb){
+        this.thumb=document.createElement('canvas');this.thumb.width=96;
+        this.thumb.height=Math.min(1024,Math.round(96*image.height/image.width));
+      }
       p.hits.push([nx-6,ny-6,this.nav.w+12,nh+(wide?39:12)]);
     }
-  }
-  /** 汇总缩略图的颜色与透明度边缘，供选区和重建共同使用。 */
-  energy(ctx){
-    const data=ctx.getImageData(0,0,96,96).data,energy=new Float32Array(96*96);
-    for(let i=97;i<energy.length;i++)for(let k=i*4;k<i*4+4;k++){
-      energy[i]+=Math.abs(data[k]-data[k-4])+Math.abs(data[k]-data[k-384]);
-    }
-    return energy;
   }
   /** 只对本屏的新增内容做纹理切分，分配顺序整体从上到下。 */
   page(index){
     if(this.pages.has(index))return this.pages.get(index);
     const b=ScrollStory.band(this.spec,index),image=this.image;
-    const sample=document.createElement('canvas');sample.width=sample.height=96;
-    const ctx=sample.getContext('2d',{willReadFrequently:true});
-    ctx.drawImage(image,0,b.start*image.height,image.width,b.height*image.height,0,0,96,96);
-    const energy=this.energy(ctx);
-    const parts=Swarm.divide(clamp(image.width/(b.height*image.height),.125,8),energy,20);
+    const parts=Rebuild.tiles(image,b.start,b.height,20);
     parts.sort((a,b)=>a.box[1]+a.order*.38-b.box[1]-b.order*.38);
     const plan=Swarm.schedule(parts,this.count);
     const page={...b,plan,y:this.y+b.inset*this.h,h:(1-b.inset)*this.h};
@@ -68,6 +56,10 @@ class ScrollRenderer {
   }
   /** 从原图直接取当前一屏。相同画面反复绘制时复用缓存，避免创建超长纹理。 */
   crop(top){
+    if(!this.texture){
+      this.texture=document.createElement('canvas');
+      this.texture.width=Math.max(1,Math.round(this.w*this.d));this.texture.height=Math.max(1,Math.round(this.h*this.d));
+    }
     if(this.cachedTop===top&&this.cachedTexture===this.texture)return;
     const tex=this.texture,c=tex.getContext('2d'),im=this.image;
     c.clearRect(0,0,tex.width,tex.height);
@@ -77,7 +69,12 @@ class ScrollRenderer {
   /** 叠加淡色定位底图，让向下移动时可以预见下一屏内容。 */
   base(top,complete,light){
     const {x,y,w,h}=this,c=this.p.paper.c;
-    if(this.key==='layers')this.thumb.getContext('2d').drawImage(this.image,0,0,this.thumb.width,this.thumb.height);
+    if(this.thumb&&(!this.key||this.key==='layers')){
+      this.mini=null;
+      const ctx=this.thumb.getContext('2d');
+      ctx.clearRect(0,0,this.thumb.width,this.thumb.height);
+      ctx.drawImage(this.image,0,0,this.thumb.width,this.thumb.height);
+    }
     const key=top+'/'+complete+'/'+light;
     if(key===this.key)return;
     this.key=key;this.crop(top);
@@ -141,6 +138,7 @@ class ScrollRenderer {
     c.save();if(f.last)c.globalAlpha=1-Swarm.ease((f.t-.89)/.08);
     for(let i=0;i<this.count;i++){
       const a=this.point(page,next,f,i),color=tones[i];
+      if(i>=(config.visible??this.count)&&!a.job)continue;
       if(config.trails){
         const b=this.point(page,next,earlier,i);
         p.trail(a.x,a.y,b.x,b.y,color,size);
@@ -172,17 +170,16 @@ class ScrollRenderer {
   layerJobs(){
     if(this.jobs)return this.jobs;
     const im=this.image;
+    // 鼠标数量、窗口大小和像素密度都不会改变原图归一化选区。
+    if(this.plans.has(im))return this.jobs=this.plans.get(im);
     let areas;
     if(im.elements)areas=im.elements;
     else if(im.parts)areas=posterElements(im);
     else{
       areas=[];
       for(let i=0;i<this.spec.count;i++){
-        const b=ScrollStory.band(this.spec,i),thumb=document.createElement('canvas');
-        thumb.width=thumb.height=96;
-        const c=thumb.getContext('2d',{willReadFrequently:true});
-        c.drawImage(im,0,b.start*im.height,im.width,b.height*im.height,0,0,96,96);
-        const parts=Swarm.divide(clamp(im.width/(im.height*b.height),.125,8),this.energy(c),this.spec.count===1?12:8);
+        const b=ScrollStory.band(this.spec,i);
+        const parts=Rebuild.tiles(im,b.start,b.height,this.spec.count===1?12:8);
         parts.sort((a,b)=>a.box[1]-b.box[1]||a.box[0]-b.box[0]);
         for(const {box:[x,y,w,h],kind} of parts){
           const label=(kind==='line'?'横向选区 ':'图像选区 ')+String(areas.length+1).padStart(2,'0');
@@ -191,27 +188,25 @@ class ScrollRenderer {
       }
     }
     this.jobs=LayerPass.schedule(areas,this.spec);
+    this.plans.set(im,this.jobs);
     return this.jobs;
   }
   /** 让负责选区的光标抓住右下角，其他光标在画面内错峰校准与接力。 */
-  layerPoint(i,q,top,jobs){
+  layerPoint(i,q,top,slots){
     const angle=i*2.39996;
     const drift=.14+.27*((i*.723)%1);
     const x=this.x+this.w*(.5+drift*Math.cos(angle+q*4.1)+.066*Math.sin(q*17+i));
     const y=this.y+this.h*(.55+drift*Math.sin(angle+q*4.7)+.053*Math.cos(q*16+i));
-    let best=null,distance=Infinity;
-    // 按序号错开主指针，余下指针在选区边缘校准。
-    const team=Math.min(this.count,jobs.length,8);
-    const role=Math.floor(i/team);
-    for(let j=i%team;j<jobs.length;j+=team){
-      const job=jobs[j],gap=Math.max(job.start-q,q-job.end,0);
-      if(gap<distance){best=job;distance=gap;}
+    const slot=slots[i%slots.length];
+    if(!slot)return {x,y};
+    const role=Math.floor(i/slots.length),{job:best,distance}=slot;
+    if(!slot.rect){
+      slot.rect=LayerPass.rect(best,this,top);
+      slot.f=LayerPass.reveal(best,q);
+      slot.blend=1-Swarm.ease(distance/.17);
     }
-    if(!best||distance>.17)return {x,y};
-    const rect=LayerPass.rect(best,this,top),[l,t,w,h]=rect;
-    const f=LayerPass.reveal(best,q);
-    const blend=1-Swarm.ease(distance/.17);
-    const u=role===0?f:role===1?f:role===2?0:role===3?1-f:.5+.5*Math.cos(angle+q*9);
+    const {rect,f,blend}=slot,[l,t,w,h]=rect;
+    const u=role<2?f:role===2?0:role===3?1-f:.5+.5*Math.cos(angle+q*9);
     const v=role===0?f:role===1?0:role===2?f:role===3?1:.5+.5*Math.sin(angle+q*9);
     const weight=role===0?blend:blend*(.55+.17*(i%3));
     const bx=clamp(l+w*u,this.x,this.x+this.w),by=clamp(t+h*v,this.y,this.y+this.h);
@@ -219,12 +214,13 @@ class ScrollRenderer {
       pick:role===0&&distance===0?best:null,rect,f};
   }
   /** 从空白画布逐层合成。选中框的右下角就是可见像素的边界，未开始的素材完全不绘制。 */
-  compose(c,view,top,jobs,q,hidden,light){
+  compose(c,view,top,jobs,q,hidden,light,first=0,end=jobs.length){
     const {x,y,w,h}=view;
     c.save();c.beginPath();c.rect(x,y,w,h);c.clip();
-    if(!this.p.overlay){c.fillStyle=light?'#fff':'#24252c';c.fillRect(x,y,w,h);}
+    if(first===0&&!this.p.overlay){c.fillStyle=light?'#fff':'#24252c';c.fillRect(x,y,w,h);}
     const d=view.d||1;
-    for(const job of jobs){
+    for(let i=first;i<end;i++){
+      const job=jobs[i];
       if(q<=job.start)break;
       if(hidden.has(job.id))continue;
       const [l,t,bw,bh]=LayerPass.rect(job,view,top);
@@ -246,10 +242,29 @@ class ScrollRenderer {
     }
     c.restore();
   }
+  /** 小地图只在底图累计已完成的图层。活动选区另画，倒放和显隐变化时重建前缀。 */
+  thumbnail(jobs,done,q,light){
+    const {thumb}=this,{hidden,revision}=this.p.panel;
+    if(!this.mini){
+      const base=document.createElement('canvas');
+      base.width=thumb.width;base.height=thumb.height;
+      const view={x:0,y:0,w:base.width,h:base.height,spec:{visible:1}};
+      this.mini={base,view,done:-1};
+    }
+    const m=this.mini;
+    if(m.done>done||m.revision!==revision||m.light!==light)m.done=-1;
+    if(m.done!==done){
+      this.compose(m.base.getContext('2d'),m.view,0,jobs,q,hidden,light,Math.max(0,m.done),done);
+      m.done=done;m.light=light;m.revision=revision;
+    }
+    const ctx=thumb.getContext('2d');
+    ctx.drawImage(m.base,0,0);
+    if(done<jobs.length&&jobs[done].start<q)this.compose(ctx,m.view,0,jobs,q,hidden,light,done);
+  }
   /** 画面向下滚动时，上一屏的操作继续收尾，新一组同时在下方建选区。 */
   layers(progress,config,k,light,overview){
     const spec=this.spec,f=ScrollStory.frame(spec,progress),q=progress*spec.count;
-    const jobs=this.layerJobs(),{done}=LayerPass.state(jobs,q),panel=this.p.panel;
+    const jobs=this.layerJobs(),done=LayerPass.completed(jobs,q),panel=this.p.panel;
     panel.update(this.image,jobs,done,spec.count);
     const p=this.p,c=p.c,top=f.top;
     if(this.key!=='layers'){
@@ -259,10 +274,7 @@ class ScrollRenderer {
       this.compose(c,overview,0,jobs,q,panel.hidden,light);return;
     }
     if(p.overlay!=='pointers')this.compose(c,this,top,jobs,q,panel.hidden,light);
-    if(spec.count>1&&!p.overlay){
-      const thumb=this.thumb,ctx=thumb.getContext('2d');
-      this.compose(ctx,{x:0,y:0,w:thumb.width,h:thumb.height,spec:{visible:1}},0,jobs,q,panel.hidden,light);
-    }
+    if(this.nav?.wide&&!p.overlay)this.thumbnail(jobs,done,q,light);
     c.save();c.beginPath();c.rect(this.x,this.y,this.w,this.h);c.clip();
     const selected=panel.selected;
     if(selected&&config.boxes)p.selection(LayerPass.rect(selected,this,top),tones[selected.id%Math.min(this.count,8)],0);
@@ -275,12 +287,13 @@ class ScrollRenderer {
     }
     c.restore();
     const size=p.pointerScale(config,k)*clamp(1.07-Math.sqrt(this.count)*.054,.57,1);
-    const list=[];
+    const slots=LayerPass.targets(jobs,q,this.count),older=config.trails&&LayerPass.targets(jobs,q-.017,this.count);
+    const list=[],oldTop=config.trails?ScrollStory.frame(spec,(q-.017)/spec.count).top:0;
     c.save();c.globalAlpha=1-Swarm.ease((q-spec.count+.13)/.105);
-    for(let i=0;i<this.count;i++){
-      const a=this.layerPoint(i,q,top,jobs);
+    for(let i=0;i<(config.visible??this.count);i++){
+      const a=this.layerPoint(i,q,top,slots);
       if(config.trails){
-        const old=this.layerPoint(i,q-.017,ScrollStory.frame(spec,(q-.017)/spec.count).top,jobs);
+        const old=this.layerPoint(i,q-.017,oldTop,older);
         p.trail(a.x,a.y,old.x,old.y,tones[i],size);
       }
       if(config.boxes&&a.pick){

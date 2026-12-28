@@ -14,7 +14,9 @@ const Timeline = (() => {
   const hints = ['寻找画面中明暗变化明显的区域','沿着主体边缘标记选区','框选可能的标题和文案区域','检查背景、阴影和装饰区域','将各个选区归入图层，预览拆分过程'];
   /** 将外部字段限制为短文本。 */
   function clean(value, fallback = '', length = 80) {
-    return typeof value === 'string' && value.trim() ? value.trim().slice(0,length) : fallback;
+    const text=typeof value==='string'?value.trim():'';
+    // 与 Python 桥接层按 Unicode 码点计数的上限一致，避免截断表情后产生重复 ID。
+    return text.length>length?Array.from(text.slice(0,2*length)).slice(0,length).join(''):text||fallback;
   }
   /** 校验归一化位置，防止异常数值进入绘图循环。 */
   function unit(value) { return Number.isFinite(value) && value >= 0 && value <= 1; }
@@ -29,7 +31,7 @@ const Timeline = (() => {
       const box = item.box;
       if (box != null && (!Array.isArray(box) || box.length !== 4 || !box.every(unit) ||
           box[2] <= 0 || box[3] <= 0 || box[0]+box[2]>1.00001 || box[1]+box[3]>1.00001)) throw Error('选区超出图片范围');
-      return {id, x:item.x, y:item.y, label:clean(item.label,'协作 '+(i+1),14),box};
+      return {id, x:item.x, y:item.y, label:clean(item.label,'协作 '+(i+1),14),box:box&&box.slice()};
     });
   }
   /** 构造可供实时与回放共用的记录器。 */
@@ -41,10 +43,11 @@ const Timeline = (() => {
     if (!['start','progress','done','error'].includes(type)) throw Error('事件类型无效');
     if (!prev && type !== 'start') throw Error('首条事件须为 start');
     if (prev && (type === 'start' || prev.terminal)) throw Error('每个文件只支持一次任务');
-    const id = clean(event.taskId,prev?.id || 'local');
+    // 任务标识只参与相等比较，不能按显示文案截断，否则长前缀相同的任务会串线。
+    const id = (typeof event.taskId==='string'&&event.taskId.trim())||prev?.id||'local';
     if (prev && id !== prev.id) throw Error('任务 ID 不匹配');
     const steps = prev?.steps || event.steps || ['处理任务'];
-    if (!Array.isArray(steps) || !steps.length || steps.length>24 || steps.some(x=>!clean(x))) throw Error('步骤必须为 1–24 个名称');
+    if (!prev && (!Array.isArray(steps) || !steps.length || steps.length>24 || steps.some(x=>!clean(x)))) throw Error('步骤必须为 1–24 个名称');
     const step = event.step ?? prev?.step ?? 0;
     if (!Number.isInteger(step) || step < (prev?.step || 0) || step >= steps.length) throw Error('步骤序号无效或倒退');
     const progress = type === 'done' ? 100 : event.progress ?? prev?.progress ?? null;
@@ -63,9 +66,10 @@ const Timeline = (() => {
     if(event.focus_y!==undefined&&!unit(event.focus_y))throw Error('focus_y 必须是 0–1 的数值');
     const focusY=event.focus_y??(event.image!=null||event.agents!==undefined?undefined:prev?.focusY);
     const previewAt=event.image!=null?t:prev?.previewAt;
+    const previewIndex=event.image!=null?log.frames.length:prev?.previewIndex;
     const presentation=prev?.presentation??(event.presentation===true&&effect!=='track'&&!!image);
     const terminal = type==='done' || type==='error';
-    const frame = {id, type, t, terminal, effect, cursorCount, focusY, previewAt, presentation, highlight:event.highlight===true, preview:event.image!=null,
+    const frame = {id, type, t, terminal, effect, cursorCount, focusY, previewAt, previewIndex, presentation, highlight:event.highlight===true, preview:event.image!=null,
       steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
@@ -77,17 +81,17 @@ const Timeline = (() => {
     return frame;
   }
   /** 独立计算讲解时钟。保留每一条原始事件及其真实时间，不修改保存内容。 */
-  function playback(log, guided) {
-    if (!guided) return log;
+  function playback(log, guided, indexed=false) {
+    if (!guided&&!indexed) return log;
     let t = 0;
     const frames = log.frames.map((frame,index) => {
       const previous = log.frames[index-1];
-      if (previous) {
+      if (guided&&previous) {
         const nextPhase = frame.step !== previous.step || frame.terminal;
         const gap = frame.t-previous.t;
         t += Math.min(3500,Math.max(nextPhase ? 1650 : 0,gap));
       }
-      return {...frame,t};
+      return indexed?{...frame,sourceIndex:index,t:guided?t:frame.t}:{...frame,t};
     });
     return {frames};
   }
@@ -132,17 +136,19 @@ const Timeline = (() => {
   /** 在固定的任务快照上选取回放方式，不改写或丢弃后台事件。 */
   function reelFor(log,pace) {
     const cut=isDigest(pace)?digest(log,Number(pace)):null;
-    const frames=cut?.frames??playback(log,pace==='guide').frames.map((f,i)=>({...f,sourceIndex:i}));
+    const frames=cut?.frames??playback(log,pace==='guide',true).frames;
+    const stepTimes=[];
     let source,at;
     // 精华回放可能跳过原始预览事件，按保留帧重新计算图片第一次可见的时刻。
     for(const f of frames){
-      if(f.previewAt!==source){source=f.previewAt;at=f.t;}
+      stepTimes[f.step]??=f.t;
+      if(f.previewIndex!==source){source=f.previewIndex;at=f.t;}
       f.previewAt=at;
     }
     const last=frames.at(-1);
     let duration=cut?.duration??(last?last.t+1250:0);
     if(!cut&&canBuild(last))duration=Math.max(duration,last.previewAt+(last.presentation?12000:6000));
-    return {frames,duration};
+    return {frames,duration,stepTimes};
   }
   /** 真实定位和失败状态优先于装饰动画。 */
   function canBuild(f){
@@ -162,14 +168,26 @@ const Timeline = (() => {
   }
   /** 判断是否选择了精华时长。 */
   function isDigest(pace){return ['15','30','60'].includes(pace);}
-  /** 按时间二分查找，不在事件之间插值进度。 */
-  function indexAt(log, time) {
-    let lo=0, hi=log.frames.length;
-    while (lo+1<hi) {
+  /** 取不晚于目标的最后一帧。首事件前没有可展示的信息，同毫秒按写入顺序取末帧。 */
+  function indexAt(log, time, field='t') {
+    let lo=-1, hi=log.frames.length;
+    while(lo+1<hi){
       const mid=(lo+hi)>>1;
-      if (log.frames[mid].t<=time) lo=mid; else hi=mid;
+      if(log.frames[mid][field]<=time)lo=mid;else hi=mid;
     }
-    return log.frames.length ? lo : -1;
+    return lo;
+  }
+  /** 空悬浮只清屏一次，重建完成即休眠。等待动效最长持续十秒。 */
+  function animateLive(frame,rebuild,elapsed,pointers,view){
+    if(!frame)return false;
+    if(rebuild!=null)return rebuild<1;
+    if(pointers&&(!frame.agents.length||frame.terminal))return false;
+    // 主指针在 380 ms 到位，落点光环在约 676 ms 消失。仅有静态锚点时不空转。
+    if(frame.terminal)return elapsed<680;
+    if(elapsed>=10000)return false;
+    const count=view?.visible??view?.count;
+    if(elapsed<680||!count||frame.agents.length<count)return true;
+    return !!view.boxes&&frame.agents.some((a,i)=>i<count&&a.box!=null);
   }
   /** 获取指定播放时间最近一条已发生的事件。 */
   function at(log,time) {return log.frames[indexAt(log,time)];}
@@ -191,6 +209,6 @@ const Timeline = (() => {
     return {type:p===1?'done':'demo',terminal:p===1,step,steps:demoSteps,title:'图片转 PSD',
       message:p===1?'模拟演示结束，未生成 PSD 文件':hints[step],progress:Math.floor(p*100),agents:[]};
   }
-  return {create,append,at,indexAt,read,demo,canBuild,buildTime,rebuildDemo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
+  return {create,append,at,indexAt,animateLive,read,demo,canBuild,buildTime,rebuildDemo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
 })();
 if (typeof module !== 'undefined') module.exports=Timeline;
