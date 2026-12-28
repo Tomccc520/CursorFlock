@@ -217,7 +217,7 @@ class ScrollRenderer {
   compose(c,view,top,jobs,q,hidden,light,first=0,end=jobs.length){
     const {x,y,w,h}=view;
     c.save();c.beginPath();c.rect(x,y,w,h);c.clip();
-    if(first===0&&!this.p.overlay){c.fillStyle=light?'#fff':'#24252c';c.fillRect(x,y,w,h);}
+    if(first===0&&(!this.p.overlay||this.projection)){c.fillStyle=light?'#fff':'#24252c';c.fillRect(x,y,w,h);}
     const d=view.d||1;
     for(let i=first;i<end;i++){
       const job=jobs[i];
@@ -234,7 +234,7 @@ class ScrollRenderer {
         // 协作回放只画临时的放置预览。原稿像素和图层提交时间保持不变。
         if(role&&job.sprite&&role!=='文字'&&role!=='配色'){
           c.globalAlpha*=f;
-          const box=Crew.pixelPose(role,[l,t,bw,bh],f,view.right,view.bottom).box;
+          const box=Crew.pixelPose(role,[l,t,bw,bh],f,view.right,view.bottom,view.film?job.box:undefined).box;
           c.translate(box[0],box[1]);c.scale(box[2]/bw,box[3]/bh);c.translate(-l,-t);
         }else{
           c.beginPath();c.rect(l,t,bw*f,role==='文字'?bh:bh*f);c.clip();
@@ -271,13 +271,48 @@ class ScrollRenderer {
     ctx.drawImage(m.base,0,0);
     if(done<jobs.length&&jobs[done].start<q)this.compose(ctx,m.view,0,jobs,q,hidden,light,done);
   }
+  /** 在 PS 绘图区复用播放器的完整图层时间轴，不创建第二个窗口或模拟工具栏。 */
+  playInPhotoshop(movie,progress,config){
+    const p=this.p,c=p.c;
+    const scale=Math.max(.6,Math.min(2.5,p.h/684,p.w/800));
+    if(movie.renderer?.p.parent!==p){
+      const surface=Object.create(p);
+      Object.assign(surface,{parent:p,overlay:'film',panel:{hidden:new Set()},hits:[]});
+      movie.renderer=new ScrollRenderer(surface);
+    }
+    const column=movie.renderer,surface=column.p;
+    surface.w=p.w/scale;surface.h=p.h/scale;surface.ratio=p.ratio*scale;surface.hits=[];
+    const spec=ScrollStory.layout(movie.image)||{count:1,visible:1,step:1,duration:20000};
+    const k=Math.max(.75,Math.min(1.16,surface.w/610,surface.h/510));
+    column.setup(movie.image,spec,config.count,56);
+    column.projection=movie.projection;
+    // 光标使用独立计时，选框与素材保持在同一帧，等待 PS 确认时不抢先显示下一层。
+    column.motionClock=movie.elapsed+movie.waited;
+    column.movieDuration=movie.duration;
+    c.save();c.scale(scale,scale);
+    column.layers(progress,{...config,studio:false,collaboration:true},k,false);
+    c.restore();
+    p.lastCrew=null;
+  }
+  /** 从 PS 的实际全图位置进出镜头，避免在放大画面后面露出第二份小图。 */
+  fitPhotoshop(view,progress){
+    const p=this.p,[x,y,w,h]=this.projection;
+    const k=Crew.ease(progress/.135)*(1-Crew.ease((progress-.88)/.099));
+    const width=w*p.w+Math.max(0,view.w-w*p.w)*k;
+    const height=h*p.h+Math.max(0,view.h-h*p.h)*k;
+    const l=x*p.w,t=y*p.h;
+    const bounds={x:l+(view.x-l)*k,y:t+(view.y-t)*k,w:width,h:height};
+    bounds.x=Math.max(l+w*p.w-width,Math.min(l,bounds.x));
+    bounds.y=Math.max(t+h*p.h-height,Math.min(t,bounds.y));
+    return {...view,...bounds};
+  }
   /** 画面向下滚动时，上一屏的操作继续收尾，新一组同时在下方建选区。 */
   layers(progress,config,k,light,overview){
     const teamwork=config.collaboration&&!overview;
     const time=teamwork?Crew.timeline(progress):progress;
     const spec=this.spec,f=ScrollStory.frame(spec,time),q=time*spec.count;
     const jobs=this.layerJobs(),done=LayerPass.completed(jobs,q),panel=this.p.panel;
-    panel.update(this.image,jobs,done,spec.count);
+    if(!this.projection)panel.update(this.image,jobs,done,spec.count);
     const p=this.p,c=p.c,top=this.image.psd?LayerPass.camera(jobs,q,spec):f.top;
     if(this.key!=='layers'){
       p.paper.c.clearRect(0,0,p.w,p.h);this.key='layers';
@@ -286,17 +321,23 @@ class ScrollRenderer {
       this.compose(c,overview,0,jobs,q,panel.hidden,light);return;
     }
     if(teamwork){
-      const clock=progress*(this.image.duration||spec.duration);
-      const view=p.overlay==='pointers'?{x:this.x,y:this.y-top*this.h/spec.visible,w:this.w,h:this.h/spec.visible,spec:{visible:1}}:
+      const clock=this.motionClock??progress*(this.image.duration||spec.duration);
+      let view=p.overlay==='pointers'?{x:this.x,y:this.y-top*this.h/spec.visible,w:this.w,h:this.h/spec.visible,spec:{visible:1}}:
         Crew.camera(this,progress,q,jobs,done,top);
-      Object.assign(view,{crew:true,right:p.w,bottom:p.h});
-      if(p.overlay!=='pointers')this.compose(c,view,0,jobs,q,panel.hidden,light);
+      if(this.projection)view={...this.fitPhotoshop(view,progress),film:true};
+      const duration=this.movieDuration||this.image.duration||spec.duration;
+      Object.assign(view,{crew:true,right:p.w,bottom:p.h,msPerUnit:duration*.839/spec.count});
+      if(this.projection){
+        // 排程允许按页面移动，但图层前后遮挡必须仍以原始栈序合成。
+        const visible=jobs.slice(0,done+1).filter(job=>job.start<q).sort((a,b)=>a.stack-b.stack);
+        this.compose(c,view,0,visible,q,panel.hidden,light);
+      }else if(p.overlay!=='pointers')this.compose(c,view,0,jobs,q,panel.hidden,light);
       // 分层预览、画布镜头与导航共享同一条时间轴。
       if(this.nav?.wide&&!p.overlay)this.thumbnail(jobs,done,q,light);
       if(panel.selected&&config.boxes)p.selection(LayerPass.rect(panel.selected,view,0),tones[0],clock);
       const agents=Crew.targets(jobs,q,view,panel.hidden,this.image,12,clock);
       const exit=Crew.ease((progress-.883)/.07);
-      if(exit<1)Crew.paint(p,agents,config,clock,k,Crew.ease(progress/.03)*(1-exit),exit);
+      if(exit<1)Crew.paint(p,agents,config,clock,k,Crew.ease(progress/.03)*(1-exit),exit,[view.x,view.y,view.w,view.h]);
       if(spec.count>1&&progress<.90)this.navigator(top,f.index);
       return;
     }

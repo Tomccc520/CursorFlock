@@ -264,9 +264,35 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         }
     }
 
+    /// 读取固定仓库的公开正式版标签，不传递文档、任务内容或系统凭据。
+    private func checkUpdate() {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 10
+        let session = URLSession(configuration: config)
+        let url = URL(string: "https://api.github.com/repos/Tomccc520/CursorFlock/releases/latest")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.setValue("CursorFlock", forHTTPHeaderField: "User-Agent")
+        session.dataTask(with: request) { [weak self] data, response, _ in
+            var tag = ""
+            if let result = response as? HTTPURLResponse, result.statusCode == 200, result.url == url,
+               let data, data.count <= 262144,
+               let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               release["draft"] as? Bool == false, release["prerelease"] as? Bool == false,
+               let value = release["tag_name"] as? String, value.count <= 32 { tag = value }
+            let value = tag
+            DispatchQueue.main.async {
+                self?.call("window.Flock.updates.finish(tag)", ["tag":value])
+            }
+        }.resume()
+        session.finishTasksAndInvalidate()
+    }
+
     /// 仅向默认浏览器交付内置项目地址，保持本地播放器与任务连接不变。
     private func openProjectLink(_ id: String) {
-        let links = ["author": "https://www.tomda.top/", "repository": "https://github.com/Tomccc520/CursorFlock"]
+        let links = ["author": "https://www.tomda.top/", "repository": "https://github.com/Tomccc520/CursorFlock",
+                     "releases": "https://github.com/Tomccc520/CursorFlock/releases/latest"]
         guard let address = links[id], let url = URL(string: address) else { return }
         if !NSWorkspace.shared.open(url) {
             call("notice(message)", ["message": "请在浏览器打开 " + address])
@@ -381,6 +407,11 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         case "ready":
             guard !ready else { return }
             ready=true
+            let normal = pending == nil && CommandLine.arguments.dropFirst().allSatisfy { $0.hasPrefix("-psn_") }
+            call("window.Flock.updates.start(options)", ["options":[
+                "version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",
+                "normal":normal, "cache":UserDefaults.standard.string(forKey:"updatePrefs") ?? ""
+            ] as [String:Any]])
             if liveLaunch {
                 let args = CommandLine.arguments
                 guard let i = args.firstIndex(of:"--record"), i+1<args.count,
@@ -421,12 +452,21 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             if let size = payload["value"] as? Int, (50...150).contains(size), size % 5 == 0 {
                 UserDefaults.standard.set(size, forKey: "pointerSize")
             }
+        case "updatePrefs":
+            if let data = payload["value"] as? String, data.utf8.count <= 256 {
+                UserDefaults.standard.set(data, forKey:"updatePrefs")
+            }
+        case "checkUpdate": checkUpdate()
         case "projectLink":
             if let id = payload["id"] as? String { openProjectLink(id) }
         case "psWatch","aiWatch": watchPhotoshop(count:Int(payload["count"] as? String ?? "") ?? 48, illustrator:action=="aiWatch", team:payload["team"] as? String == "1")
         case "psCancel": cancelWatch()
         case "psStart": photoshop("", count:Int(payload["count"] as? String ?? "") ?? 48, team:payload["team"] as? String == "1")
-        case "psNext": if let session = psSession, !session.following { advancePhotoshop(session) }
+        case "psNext":
+            if let session = psSession, !session.following {
+                session.playbackMode = payload["mode"] as? String ?? ""
+                advancePhotoshop(session)
+            }
         case "restorePlayer": overlay.finish()
         case "quitPlayer": NSApp.terminate(nil)
         case "overlay": overlay.begin()

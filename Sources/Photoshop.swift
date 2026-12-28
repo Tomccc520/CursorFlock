@@ -17,6 +17,8 @@ final class PhotoshopSession {
     var receive: ((Result<Frame,Error>) -> Void)?
     private let path: String
     private var token = ""
+    /// 预览由网页完成逐层校验，原生端只允许一次准备请求。
+    var playbackMode = ""
     private(set) var preview: String?
     private var busy = false
     private var done = false
@@ -36,8 +38,9 @@ final class PhotoshopSession {
         guard !busy, !done else { return }
         busy = true
         let key = token, input = path, name = illustrator ? "Illustrator" : "Photoshop", team = self.team
+        let mode = !team ? "precise" : (!following && !key.isEmpty && ["prepare","player"].contains(playbackMode) ? playbackMode : "team")
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let response = Self.run(input, key, name, team)
+            let response = Self.run(input, key, name, mode)
             let data = team && key.isEmpty ? Self.previewData(response,input) : nil
             DispatchQueue.main.async { [weak self] in
                 self?.preview = data
@@ -62,12 +65,12 @@ final class PhotoshopSession {
     }
 
     /// 参数与 JSX 脚本始终分离，避免路径和图层名称被当作代码。
-    private static func run(_ input: String, _ key: String, _ name: String, _ team: Bool) -> String {
+    private static func run(_ input: String, _ key: String, _ name: String, _ mode: String) -> String {
         guard let bridge = Bundle.main.path(forResource:name, ofType:"applescript"),
               let jsx = Bundle.main.path(forResource:name, ofType:"jsx") else { return "error|缺少设计软件通信脚本" }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
-        process.arguments = [bridge, jsx, input, key, team ? "team" : "precise"]
+        process.arguments = [bridge, jsx, input, key, mode]
         process.standardOutput = output
         process.standardError = output
         do { try process.run() } catch { return "error|无法启动设计软件脚本" }

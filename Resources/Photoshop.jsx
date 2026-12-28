@@ -52,7 +52,7 @@
             var r = Math.round(Math.min(edge("right"), x+w)), bottom = Math.round(Math.min(edge("bottom"), y+h));
             if (!(r-l >= 32 && bottom-top >= 32)) return fallback;
             // 协作模式允许小指针经过画布外的灰色工作区，边界仍限制在 PS 视口内。
-            if (displayMode === "team") {
+            if (displayMode === "team"||displayMode==="prepare"||displayMode==="player") {
                 l = Math.round(edge("left")); top = Math.round(edge("top"));
                 r = Math.round(edge("right")); bottom = Math.round(edge("bottom"));
             }
@@ -130,6 +130,15 @@
         jobs.sort(function (a,b) {
             return a.box[1]-b.box[1] || a.rank-b.rank;
         });
+    }
+    /** 原稿本来就按页面分区叠放时沿用播放器层序，跨屏倒序的工程仍从上向下回放。 */
+    function playbackOrder(jobs,aspect) {
+        var maxTop=0;
+        for(var i=0;i<jobs.length;i++){
+            var y=jobs[i].box[1];
+            if((maxTop-y)*aspect>.52){orderPage(jobs);return;}
+            maxTop=Math.max(maxTop,y);
+        }
     }
     /** 同一屏的相邻独立目标并行框选。背景单独铺底，跨段或重合的对象留给下一次。 */
     function groupSize(jobs, aspect) {
@@ -241,7 +250,8 @@
     }
     /** 接续状态只有数字，包含文档、历史、批次和归一化边界。脚本不依赖全局持久引擎。 */
     function pageReplay() {
-        var doc, jobs=[], n, k, parts, done=0, batch, item, encoded, first=!token, preview="";
+        var doc, jobs=[], n, k, parts, done=0, batch, item, encoded, first=!token, preview="", plan=[];
+        var prepare=displayMode==="prepare", player=displayMode==="player";
         if(first){
             var original=sourceDocument();
             app.activeDocument=original;
@@ -256,7 +266,16 @@
             try {
                 collect(doc,doc,jobs);
                 if(jobs.length<2)throw Error("分层回放需要至少两个可见图层");
-                orderPage(jobs);
+                if(preview){
+                    playbackOrder(jobs,doc.height.as("px")/doc.width.as("px"));
+                    // 只返回栈序和边界供本地播放器核验，不回传额外图层名称或文件内容。
+                    var bg=0;
+                    try {bg=doc.backgroundLayer.id;}catch(_){}
+                    for(n=0;n<jobs.length;n++){
+                        item=jobs[n];
+                        plan.push([item.rank,item.id===bg?1:0].concat(item.box).join(","));
+                    }
+                }else orderPage(jobs);
                 displayLayers(jobs,jobs.length,false);
             }catch(e){
                 doc.close(SaveOptions.DONOTSAVECHANGES);
@@ -274,7 +293,8 @@
                 for(k=1;k<=4;k++)item.box.push(Number(parts[n+k])/1000000);
                 jobs.push(item);
             }
-            if(batch<1||batch>3||batch>jobs.length)throw Error("演示批次已失效");
+            var maxBatch=player?Math.ceil((done+jobs.length)/72):3;
+            if(batch<1||batch>maxBatch||batch>jobs.length)throw Error("演示批次已失效");
             // 部分 PS 版本的历史编号会复用，再确认下一批仍是隐藏状态，拒绝重复提交。
             for(n=0;n<batch;n++){
                 var sid=stringIDToTypeID, check=new ActionReference();
@@ -282,18 +302,25 @@
                 check.putIdentifier(sid("layer"),jobs[n].id);
                 if(executeActionGet(check).getBoolean(sid("visible")))throw Error("演示图层已被显示，回放已停止");
             }
-            displayLayers(jobs,batch,true);
-            jobs.splice(0,batch);done+=batch;
-            if(!jobs.length){fit();return "done";}
+            if(prepare){
+                if(done!==0)throw Error("回放已开始，不能重新准备");
+                fit();
+            }else{
+                displayLayers(jobs,batch,true);
+                jobs.splice(0,batch);done+=batch;
+                if(!jobs.length){if(!player)fit();return "done";}
+            }
         }
-        followPage(doc,jobs,first);
-        batch=groupSize(jobs,doc.height.as("px")/doc.width.as("px"));
+        // 预览期间只更新真实图层面板，镜头交给同一条播放器时间轴。
+        if(!prepare&&!player)followPage(doc,jobs,first);
+        batch=prepare||player?Math.min(jobs.length,Math.ceil((done+jobs.length)/72)):
+            groupSize(jobs,doc.height.as("px")/doc.width.as("px"));
         var active=project(jobs[0].box,doc).split("|"), queue=[active[0],done+","+batch];
         encoded=[doc.id,historyKey(),doc.activeLayer.id,done,batch];
         for(n=0;n<jobs.length;n++){
             item=jobs[n];encoded.push(item.id);
             for(k=0;k<4;k++)encoded.push(Math.max(k<2?0:1,Math.round(item.box[k]*1000000)));
-            if(n>0&&n<8)queue.push(layerTitle(item)+":"+project(item.box,doc).split("|")[0]);
+            if(!prepare&&!player&&n>0&&n<8)queue.push(layerTitle(item)+":"+project(item.box,doc).split("|")[0]);
         }
         // 保留未裁剪的画布投影，跨屏素材按完整尺寸定位，不将整层压进可见部分。
         var screen="";
@@ -301,7 +328,8 @@
             var m=views.key.split(","),vw=m[6]-m[4],vh=m[7]-m[5];
             screen="#"+[(m[0]-m[4])/vw,(m[1]-m[5])/vh,m[2]/vw,m[3]/vh].join(",");
         }
-        return encoded.join(",")+"|"+layerTitle(jobs[0])+"|"+queue.join(";")+screen+"|"+active[1]+(preview?"|"+preview:"");
+        if(screen&&plan.length)screen+="#"+plan.join(";");
+        return encoded.join(",")+"|"+(prepare||player?"":layerTitle(jobs[0]))+"|"+queue.join(";")+screen+"|"+active[1]+(preview?"|"+preview:"");
 
     }
     var source, target, i, index, args, layer, anchor, count, views = {};
@@ -311,7 +339,9 @@
             if (!/^watch:[0-9]+$/.test(token) || path) return "error|跟随请求无效";
             return observe(Number(token.substring(6)));
         }
+        // ExtendScript 对混合逻辑运算符的优先级不同于浏览器，首帧必须单独判定。
         if (displayMode === "team") return pageReplay();
+        if (token&&(displayMode==="prepare"||displayMode==="player")) return pageReplay();
         if (!token) {
             source = sourceDocument();
             app.activeDocument = source;

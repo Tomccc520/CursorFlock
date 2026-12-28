@@ -16,6 +16,7 @@ namespace CursorFlock
     {
         readonly string path;
         string token="";
+        internal string PlaybackMode="";
         internal string Label="",Region="",Preview="";
         internal System.Drawing.Rectangle? Bounds;
         internal bool Done,Busy;
@@ -43,7 +44,10 @@ namespace CursorFlock
             try {
                 if(Illustrator)return Convert.ToString(app.DoJavaScript(script,new object[]{token}));
                 if(token=="")app.BringToFront();
-                return Convert.ToString(app.DoJavaScript(script,new object[]{path,token,Team?"team":"precise"}));
+                // 只允许已建立的协作副本使用播放器时间轴，跟随模式始终只读。
+                bool movie=Team&&!Following&&token!=""&&(PlaybackMode=="prepare"||PlaybackMode=="player");
+                string mode=movie?PlaybackMode:Team?"team":"precise";
+                return Convert.ToString(app.DoJavaScript(script,new object[]{path,token,mode}));
             } finally {System.Runtime.InteropServices.Marshal.ReleaseComObject((object)app);}
         }
 

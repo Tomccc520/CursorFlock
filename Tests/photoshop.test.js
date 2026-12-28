@@ -104,7 +104,13 @@ property('四组协作时每一根指针都在自己的图层内，领队尖端�
     }
   }
   const after=new Pass('商品','.5,0,.5,.5;1;装饰:0,.5,.5,.5;标志:.5,.5,.5,.5',40,pass);
-  assert.deepEqual(after.points(view,0,{})[0],pass.points(view,1100,{})[1]);
+  // 按交接前实际绘制的帧检查，不能假定所有随机样本已经播放到 1100 毫秒。
+  const handoff=after.points(view,0,{})[0],last=points[1];
+  assert.deepEqual(handoff,{...last,previous:[last.x,last.y]});
+  // 同时覆盖完成预选后的交接，保留原先的固定时刻检查。
+  const settled=pass.points(view,1100,{})[1];
+  const ready=new Pass('商品','.5,0,.5,.5;1',40,pass);
+  assert.deepEqual(ready.points(view,0,{})[0],settled);
   const budget=1+int(40);
   assert.equal(pass.points(view,elapsed,{visible:budget}).length,Math.min(4,budget));
 });
@@ -180,4 +186,67 @@ test('全页背景单独出现，同一行的不同目标合为一批，重叠�
   assert.equal(pagePlan(row,4),3);
   assert.equal(pagePlan([...row,{rank:3,box:[0,0,1,1]}],4),1);
   assert.equal(pagePlan([row[0],row[0]],4),1);
+});
+
+/** 构造宿主和播放器共享的图层边界，模拟 PS 把首个底图扩展到整张画布。 */
+function movieSample(n){
+  const elements=Array.from({length:n},(_,i)=>({psd:true,label:'素材'+i,box:[0,i/n,1,1/n]}));
+  const plan=elements.map(({box},i)=>i?[i,0,...box].join(','):'0,1,0,0,1,1').join(';');
+  return {source:{psd:true,elements,width:900,height:4000},region:'0,0,1,1;0,1#0,0,1,1#'+plan};
+}
+test('PS 对不上图层时沿用原生回放，不使用错误或缺失的像素',()=>{
+  const {source,region}=movieSample(4);
+  assert.ok(Pass.Movie.open(source,region,48));
+  assert.equal(Pass.Movie.open({...source,approximate:true},region,48),null);
+  assert.equal(Pass.Movie.open(source,region.replace('1,0,0,0.25','1,0,0,0.35'),48),null);
+  assert.equal(Pass.Movie.open(source,region.replace('2,0,0,0.5','1,0,0,0.5'),48),null);
+  assert.equal(Pass.Movie.open(source,region.split('#').slice(0,2).join('#'),48),null);
+});
+test('PS 37 层回放只准备一次，慢响应和切换窗口不会重置时间轴或漏交图层',()=>{
+  const {source,region}=movieSample(37);
+  const film=Pass.Movie.open(source,region,48);
+  let sent=[],time=0,now=0;
+  const painter={draw({movie,rebuild}){
+    assert.equal(movie,film);
+    assert.ok(rebuild>=time&&rebuild<=1);
+    time=rebuild;
+  }};
+  /** 模拟多次重绘和原生宿主等待。 */
+  function tick(delta){film.draw(painter,now+=delta,{speed:1},mode=>sent.push(mode));}
+  tick(0);tick(500);
+  assert.deepEqual(sent,['prepare']);
+  for(let i=0;i<37;i++){
+    film.confirm('0,0,1,1;'+i+',1#0,0,1,1');
+    const limit=sent.length;
+    for(let j=0;j<100&&sent.length===limit;j++)tick(33);
+    tick(4500);tick(200);
+    assert.equal(sent.length,i+2);
+    assert.equal(sent.at(-1),'player');
+    if(i<36)assert.ok((time-.042)/.839*37<i+1.24);
+  }
+  assert.equal(time,1);
+  assert.throws(()=>film.confirm('0,0,1,1;0,1#0,0,1,1'));
+});
+
+test('PS 回执延迟时图层保持不动，辅助光标时间继续推进且确认后不跳回',()=>{
+  const {source,region}=movieSample(37);
+  const film=Pass.Movie.open(source,region,48);
+  let now=0,requests=0;
+  /** 以固定帧间隔等待宿主，只记录实际发送的换层请求。 */
+  function tick(){
+    film.draw({draw(){}},now+=40,{speed:1},()=>requests++);
+    return film.elapsed+film.waited;
+  }
+  tick();
+  film.confirm('0,0,1,1;0,1#0,0,1,1');
+  for(let i=0;i<60;i++)tick();
+  const clock=tick(),held=film.elapsed;
+  for(let i=1;i<=12;i++){
+    assert.equal(tick(),clock+i*40);
+    assert.equal(film.elapsed,held);
+    assert.equal(requests,2);
+  }
+  film.confirm('0,0,1,1;1,1#0,0,1,1');
+  assert.equal(tick(),clock+520);
+  assert.ok(film.elapsed>held);
 });

@@ -403,7 +403,7 @@ function tick(now){
     const view=adaptive.settings({...config,count:psLayer.count,studio:config.collaboration&&!psLayer.illustrator,speed:Number($('speed').value)},1);
     if(psLayer.live){
       if(!psLayer.draw(screenPainter,now,view)){adaptive.rest();return;}
-    }else psLayer.draw(screenPainter,now,view,()=>native.postMessage({action:'psNext'}));
+    }else psLayer.draw(screenPainter,now,view,(mode='')=>native.postMessage({action:'psNext',mode}));
     adaptive.record(performance.now()-started);
     if(!raf&&(!psLayer.sent||config.collaboration))raf=requestAnimationFrame(tick);
     return;
@@ -545,6 +545,7 @@ function analyze(){
 }
 /** 原生端只传递经过本地读取的字符串，不执行文件中的代码。 */
 window.Flock={
+  updates:native?ReleaseNotice.create($,{mac:!!mac,post:message=>native.postMessage(message)}):null,
   /** 等待 PS 切到前台时保留取消入口，退出后恢复正常控件。 */
   psWaiting(active){
     $('psWatch').dataset.waiting=active?'yes':'no';
@@ -562,13 +563,21 @@ window.Flock={
   /** 收到 PS 的确认才更换选框。完成后清空所有虚拟指针，保留 PS 原生画布。 */
   psFrame(label,region,count,preview=''){
     if(region&&!psLayer)setCrew(region.split(';')[1]?.includes(',')===true,false);
-    let assets=psLayer?.assets;
+    if(region&&psLayer instanceof PhotoshopPass.Movie){
+      try{psLayer.confirm(region);invalidate();}
+      catch(error){notice(error.message);native.postMessage({action:'restorePlayer'});}
+      return;
+    }
+    let assets=psLayer?.assets,movie=null;
     if(region&&preview){
       // 演示原件最多解码 2400 万个图层像素，复杂文件只显示指针，由 PS 显示最终图层。
-      try{const source=PsdLayers.fromURL(preview,24000000);assets=source.approximate?null:source.elements;}
-      catch{assets=null;}
+      try{
+        const source=PsdLayers.fromURL(preview,24000000);
+        assets=source.approximate?null:source.elements;
+        if(config.collaboration)movie=PhotoshopPass.Movie.open(source,region,count);
+      }catch{assets=null;}
     }
-    psLayer=region?new PhotoshopPass(label,region,count,psLayer,assets):{finished:true,finishAt:performance.now()};
+    psLayer=region?(movie||new PhotoshopPass(label,region,count,psLayer,assets)):{finished:true,finishAt:performance.now()};
     invalidate();
   },
   /** 复用实时任务和回放。只在进入演示时从头播放，退出后恢复原有布局。 */
@@ -787,7 +796,7 @@ $('more').onclick=()=>changeCount(1);
 $('less').onclick=()=>changeCount(-1);
 for(const key of ['labels','boxes','trails'])$(key).onchange=e=>{config[key]=e.target.checked;invalidate();};
 document.addEventListener('keydown',e=>{
-  if(e.target.id==='pointerSize'||e.target.id==='resetSize'||$('help').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
+  if(e.target.id==='pointerSize'||e.target.id==='resetSize'||$('help').open||$('updatePanel').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
   if(e.key==='Escape'&&document.body.classList.contains('focus')||e.code==='KeyF')focusMode();
   if(mode==='live')return;
   if(e.code==='Space'){e.preventDefault();$('play').click();}
@@ -813,6 +822,8 @@ if(native&&config.collaboration){demoCount=Crew.defaultCount;updateCount(demoCou
 win?.addEventListener('message',event=>{
   const m=event.data;
   switch(m.action){
+    case 'updateStart':window.Flock.updates.start(m);break;
+    case 'updateResult':window.Flock.updates.finish(m.tag);break;
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
     case 'finishCrew':window.Flock.psFrame('','',0);break;
     case 'endDrop':$('drop').hidden=true;break;

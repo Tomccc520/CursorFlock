@@ -207,3 +207,118 @@ property('PS 辅助指针沿连续曲线错开运动，避开选框、标签、�
     assert.ok(points.slice(i+1).every(q=>Math.hypot(p.x-q.x,p.y-q.y)>24));
   }
 });
+
+property('协作回放降档只隐藏多余编号，保留的指针沿原轨迹继续移动',int=>{
+  const w=800+int(1200),h=600+int(800),time=int(45000),capacity=1+int(40);
+  const n=1+int(capacity);
+  const full=Crew.helpers(w,h,capacity,time,[],0,capacity);
+  const fewer=Crew.helpers(w,h,n,time,[],0,capacity);
+  const next=Crew.helpers(w,h,n,time+100,[],0,capacity);
+  const reference=Crew.helpers(w,h,capacity,time+100,[]);
+  assert.equal(fewer.length,n);
+  assert.equal(new Set(full.map(a=>a.id)).size,capacity);
+  for(const a of fewer){
+    assert.deepEqual(full.find(b=>a.id===b.id),a);
+    const b=next.find(b=>a.id===b.id);
+    assert.deepEqual(b,reference.find(point=>point.id===a.id));
+    assert.ok(a.x>12&&a.y>12&&a.x<w-12&&a.y<h-12);
+  }
+});
+
+test('PS 预选、操作、松手在同一位置交接，镜头跨过中心也不翻转拖入方向',()=>{
+  const script=['swarm','layers','crew'].map(file=>fs.readFileSync(require.resolve('../web/'+file+'.js'),'utf8')).join('\n');
+  const crew=vm.runInNewContext(script+'\nCrew');
+  const view={x:0,y:0,w:1000,h:800,right:1000,bottom:800,spec:{visible:1},film:true};
+  const job={id:3,box:[.2,.2,.6,.6],start:.3,end:.6};
+  /** 固定同一份素材与时间，单独移动镜头。 */
+  function at(q,offset=0){
+    return crew.targets([job],q,{...view,x:offset,y:offset},new Set(),{width:1000,height:800},8,q*4000)[0];
+  }
+  for(const label of ['主视觉','拖动','缩放','文字','对齐','配色']){
+    job.label=label;
+    for(const q of [.3,.6]){
+      const a=at(q),b=at(q===.3?q-1e-7:q+1e-7);
+      assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<.01,label);
+    }
+    for(const q of [.15,.36,.61]){
+      const a=at(q,-1),b=at(q,1);
+      assert.ok(Math.abs(b.x-a.x-2)<.01&&Math.abs(b.y-a.y-2)<.01,label);
+    }
+  }
+});
+
+
+test('PS 协作回放和播放器在同一时刻显示相同的分工标签与辅助轨迹',()=>{
+  const script=['swarm','layers','crew'].map(file=>fs.readFileSync(require.resolve('../web/'+file+'.js'),'utf8')).join('\n');
+  const crew=vm.runInNewContext(script+'\nCrew');
+  const jobs=['主视觉','标题','橙片'].map((label,id)=>({id,label,start:.3,end:.6,box:[.05+.3*id,.2,.23,.2]}));
+  /** 捕获画布的标签和光标绘制参数，覆盖选区避让、指针尺寸和分工颜色。 */
+  function sample(film,q,clock,visible){
+    const view={film,x:0,y:0,w:1100,h:700,right:1100,bottom:700,spec:{visible:1}};
+    const agents=crew.targets(jobs,q,view,new Set(),{width:1100,height:700},8,clock);
+    const labels=[],arrows=[];
+    const c={globalAlpha:1,save(){},restore(){},translate(){},scale(){},beginPath(){},roundRect(){},fill(){},arc(){},
+      measureText(){return {width:80};},fillText(...args){labels.push(args);}};
+    const p={w:1100,h:700,overlay:film?'film':'',hits:[],c,pointerScale(){return 1;},cursor(...args){arrows.push(args);}};
+    crew.paint(p,agents,{count:48,visible,labels:true},clock,1,1,0,[0,0,p.w,p.h]);
+    return {labels,arrows,agents};
+  }
+  for(const time of [0,667,1250,3400,9980])for(const q of [.12,.45])for(const visible of [24,48]){
+    const ps=sample(true,q,time,visible);
+    assert.deepEqual(ps,sample(false,q,time,visible));
+    assert.deepEqual(ps.labels.map(a=>a[0]),['AI 01   置入主图','AI 02   打字','AI 03   拖动细节']);
+    assert.ok(ps.arrows.length>10&&ps.arrows.length<=visible);
+  }
+});
+
+test('PS 原生分批回放沿用协作预选，待处理的标题沿文字基线移动',()=>{
+  const pass=new Pass('商品','.1,.1,.3,.5;0,1;标题:.6,.5,.3,.2',48);
+  const config={collaboration:true,studio:true,count:48};
+  const painter={w:1000,h:800,draw(view){
+    assert.equal(view.psReplay,true);
+    const [hero,title]=view.frame.agents;
+    assert.equal(hero.working,true);
+    assert.equal(title.working,false);
+    const pos=Crew.preselect('文字',title.target,title.slot,view.clock);
+    assert.equal(title.x,pos.x);
+    assert.equal(title.y,.5+.2*.84);
+  }};
+  for(const time of [900,970,1070])pass.draw(painter,time,config,()=>assert.fail('尚未到换层时间'));
+});
+
+property('分层回放借用重建弧线，转弯持续移动，降档不改落点，拖尾来自同一条轨迹',int=>{
+  const motion=require('../web/swarm');
+  const time=int(150000),w=880+int(1120),h=620+int(580);
+  const area=[w*.23,0,w*.54,h],block=[[w*.33,h*.25,w*.28,h*.2]];
+  for(let id=0;id<40;id++){
+    const a=motion.relay(id,time),b=motion.relay(id,time+200);
+    assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>.014);
+  }
+  const full=Crew.replayHelpers(w,h,40,time,block,0,area,true);
+  const light=Crew.replayHelpers(w,h,16,time,block,0,area,false);
+  const prev=Crew.replayHelpers(w,h,40,time-78,block,0,area,false);
+  assert.ok(full.length>=12&&full.length<=40);
+  assert.ok(light.length>0&&light.length<=16);
+  for(const a of light)assert.deepEqual(a,{...full.find(b=>b.id===a.id),previous:null});
+  for(const a of full){
+    assert.ok(a.x>14&&a.x<w-14&&a.y>14&&a.y<h-14);
+    const [x,y,b,d]=block[0];
+    assert.ok(Math.max(x-a.x,a.x-x-b,y-a.y,a.y-y-d)>14);
+    const before=prev.find(b=>b.id===a.id);
+    if(before)assert.deepEqual(a.previous,[before.x,before.y]);
+  }
+  assert.deepEqual(Crew.replayHelpers(w,h,40,time,block,1,area,true),[]);
+});
+
+test('回放只显示一组主光标对齐线，框选和移动轨迹两个开关互相独立',()=>{
+  const agents=[{id:1,label:'标题',active:true,x:200,y:100},{id:2,label:'商品',active:true,x:610,y:400}];
+  for(const boxes of [true,false])for(const trails of [true,false]){
+    const lines=[],tails=[];
+    const p={w:900,h:600,hits:[],overlay:'film',pointerScale(){return 1;},cursor(){},
+      c:{save(){},restore(){},globalAlpha:1,translate(){},scale(){}},
+      crosshair(...args){lines.push(args);},trail(...args){tails.push(args);}};
+    Crew.paint(p,agents,{count:32,boxes,trails},1900,1,1,0,[150,0,600,600]);
+    assert.deepEqual(lines,boxes?[[200,100,'#f768c2']]:[]);
+    assert.equal(tails.length>0,trails);
+  }
+});

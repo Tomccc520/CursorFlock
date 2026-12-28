@@ -6,6 +6,7 @@
  */
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -245,11 +246,32 @@ namespace CursorFlock
             } finally {session.Busy=false;}
         }
 
-        /// 只把两个内置站点交给系统浏览器，打开失败时继续播放当前任务。
+        /// 只请求本项目的公开正式版标签，禁用 Cookie、重定向及系统凭据。
+        async void CheckUpdate()
+        {
+            string tag="";
+            try {
+                using(var client=new HttpClient(new HttpClientHandler {UseCookies=false,AllowAutoRedirect=false,UseDefaultCredentials=false})){
+                    client.Timeout=TimeSpan.FromSeconds(10);
+                    client.MaxResponseContentBufferSize=262144;
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("CursorFlock");
+                    var text=await client.GetStringAsync("https://api.github.com/repos/Tomccc520/CursorFlock/releases/latest");
+                    var release=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(text);
+                    if(Equals(release["draft"],false)&&Equals(release["prerelease"],false)&&
+                       release["tag_name"] is string value&&value.Length<=32)tag=value;
+                }
+            } catch(Exception) {
+                // 离线、限流或返回内容格式不符时，由更新面板提供手动重试。
+            }
+            if(IsLoaded&&!Dispatcher.HasShutdownStarted)Send(new {action="updateResult",tag});
+        }
+
+        /// 只把内置站点交给系统浏览器，打开失败时继续播放当前任务。
         void OpenProjectLink(string id)
         {
             string address;
             switch(id) {
+                case "releases": address="https://github.com/Tomccc520/CursorFlock/releases/latest";break;
                 case "author": address="https://www.tomda.top/";break;
                 case "repository": address="https://github.com/Tomccc520/CursorFlock";break;
                 default:return;
@@ -268,7 +290,10 @@ namespace CursorFlock
             try {
                 var msg=json.Deserialize<System.Collections.Generic.Dictionary<string,string>>(e.WebMessageAsJson);
                 switch(msg["action"]) {
-                    case "ready": Start();break;
+                    case "ready":
+                        Send(new {action="updateStart",version=typeof(Player).Assembly.GetName().Version.ToString(3),normal=args.Length==0});
+                        Start();break;
+                    case "checkUpdate": CheckUpdate();break;
                     case "stop": Stop();break;
                     case "projectLink":
                         if(msg.TryGetValue("id",out var id)) OpenProjectLink(id);
@@ -281,7 +306,12 @@ namespace CursorFlock
                     case "psStart":
                         int.TryParse(msg["count"],out int requested);
                         StartPhotoshop("",requested,msg.TryGetValue("team",out var replayTeam)&&replayTeam=="1");break;
-                    case "psNext": AdvancePhotoshop();break;
+                    case "psNext":
+                        if(psSession!=null&&!psSession.Busy){
+                            psSession.PlaybackMode=msg.TryGetValue("mode",out var playback)?playback:"";
+                            AdvancePhotoshop();
+                        }
+                        break;
                     case "restorePlayer": overlay.Return();break;
                     case "quitPlayer": Close();break;
                     case "overlay": overlay.Begin();break;

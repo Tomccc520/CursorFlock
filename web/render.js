@@ -6,7 +6,7 @@
  */
 
 'use strict';
-const palette=['#a188ff','#32d5b2','#fc6b91','#59adff','#ffc754','#be77ee','#ff854e','#72df72','#f768c2','#60ddeb','#fb6158','#b6d840'];
+const palette=Swarm.palette;
 const tones=Array.from({length:Swarm.limit},(_,i)=>palette[i%palette.length]);
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const arrow='M0 0L8 23L11.7 13.7L21.5 10Z';
@@ -124,15 +124,19 @@ class Painter {
     c.beginPath();c.moveTo(x-dy*w,y+dx*w);c.lineTo(oldX,oldY);c.lineTo(x+dy*w,y-dx*w);
     c.fillStyle=color+'8a';c.fill();
   }
+  /** 群鼠重建和分层回放共用一组对齐虚线，交点始终落在操作手柄上。 */
+  crosshair(x,y,color){
+    const c=this.c;
+    c.save();c.globalAlpha*=.7;c.lineWidth=1.25;c.strokeStyle=color;
+    c.setLineDash([4,4]);c.beginPath();c.moveTo(0,y);c.lineTo(this.w,y);
+    c.moveTo(x,0);c.lineTo(x,this.h);c.stroke();c.restore();
+  }
   /** 为正在操作的区域显示基线、尺寸、十字落点与对齐参考线。 */
   guides(p,color,box,showGuide){
     const c=this.c,[x,y,w,h]=box,line=p.job.kind==='line',f=p.f;
     const u=x+w*(p.job.flip?1-f:f),v=y+h*(line?.52:f);
     c.save();c.strokeStyle=color;c.lineWidth=1.25;
-    if(showGuide){
-      c.globalAlpha=.63;c.setLineDash([4,4]);c.beginPath();c.moveTo(0,v);c.lineTo(this.w,v);
-      c.moveTo(u,0);c.lineTo(u,this.h);c.stroke();c.setLineDash([]);c.globalAlpha=1;
-    }
+    if(showGuide)this.crosshair(u,v,color);
     if(line){
       c.fillStyle=color;c.fillRect(u-1,y,2,h);
     }else{
@@ -182,6 +186,9 @@ class Painter {
     const floating=!!this.overlay,pointers=this.overlay==='pointers';
     // 真实定位按用户框出的可见画布投影，不假设目标软件已经按播放器节奏滚动。
     const direct=pointers&&rebuild==null;
+    if(pointers&&view.movie){
+      this.paper.prepare(null);this.column.playInPhotoshop(view.movie,rebuild,config);return;
+    }
     if(direct&&((!frame.agents.length&&!view.previews?.length)||frame.terminal)){this.hits=[];this.lastCrew=null;return;}
     const pad=floating?0:focus?15:W<540?48:56;
     const scale=image?Math.max(.00001,Math.min((W-2*(floating?0:focus?16:36))/image.width,(H-pad*2)/image.height)):1;
@@ -251,10 +258,14 @@ class Painter {
         const previous=a.previous?[l+a.previous[0]*w,t+a.previous[1]*h]:null;
         // 只读跟随显示当前屏幕的选区宽高，不冒充原稿的文档像素。
         const dimensions=area&&a.target?[area[2],area[3]]:null;
-        return {id:a.slot??i,label:a.label,x:l+a.x*w,y:t+a.y*h,area,box,
-          f:a.phase??1,active:true,working:a.working,previous,dimensions,unit:'px'};
+        // PS 分批回放只给正在操作的图层画选框，预选阶段保留角色标签。
+        const active=!view.psReplay||a.working;
+        return {id:a.slot??i,label:a.label,x:l+a.x*w,y:t+a.y*h,area,box:active?box:null,
+          f:a.phase??1,active,working:a.working,previous,dimensions,unit:'px'};
       });
-      Crew.paint(this,actors,config,clock,k);
+      // 大文件原生分批回放也以 PS 的文档投影作为光标活动范围。
+      const workspace=view.psReplay?(view.projection?.map((v,i)=>v*(i%2?H:W))||[0,0,W,H]):null;
+      Crew.paint(this,actors,view.psReplay?{...config,studio:false}:config,clock,k,1,0,workspace);
       if(crop){c.restore();this.column.navigator(crop.top,Math.round(crop.top/story.step));}
       return;
     }

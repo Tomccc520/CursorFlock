@@ -2,7 +2,7 @@
 
 *Turn AI Work into Visual Stories.*
 
-**v0.4.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.4.0/CursorFlock-0.4.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.4.0/CursorFlock-0.4.0-mac-arm64.zip) · [下载 11 秒 Photoshop 回放实录](https://github.com/Tomccc520/CursorFlock/releases/download/v0.4.0/CursorFlock-0.4.0-photoshop.mp4)
+**v0.5.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-mac-arm64.zip) · [下载 10 秒 PS 回放效果预览](https://github.com/Tomccc520/CursorFlock/releases/download/v0.5.0/CursorFlock-0.5.0-photoshop.mp4)
 
 **AI 负责制作真实源文件，CursorFlock 负责把制作过程可视化。**
 
@@ -15,6 +15,14 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 只有一张 PNG 或 JPG 成图也能体验。播放器会按画面纹理分区，模拟从空白画布逐层搭建的效果。演示中的图层来自图片分区，无法据此还原原始图层或真实制作顺序。
 
 ![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
+
+### v0.5.0 使用提示
+
+- **PS 协作回放**　主指针按图层分工，粉色对齐虚线跟随操作点。辅助指针沿弧线移动，等待 PS 确认时仍会活动。右侧「选区边框」控制对齐线，「移动轨迹」控制彩色拖尾。
+- **更新提醒**　从 v0.5.0 开始，正常打开 Mac 或 Windows 播放器时，每 24 小时最多自动查询一次本项目的 GitHub 正式版。右下角会显示「新版 v…」，点开可前往发布页。点击「检查更新」可手动查询，也可在面板里关闭自动检查。v0.4.0 及更早版本请先从上方链接手动更新一次。
+- **本地处理**　检查只请求公开版本信息，不上传图片、PSD 或任务记录，不自动下载或安装。浏览器版及命令行启动的演示不自动检查更新。断网仍可播放。
+
+上方视频用 37 层示例 PSD 和 Photoshop 回传的图层数据渲染，展示回放画布效果。回放时请保持 Photoshop 在前台，切回同一演示文档可以继续播放。
 
 ## 在外部软件里开启协作展示
 
@@ -40,7 +48,7 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 
 > 连接 PS，根据参考图制作可编辑的分层详情页，保留可修改的文字。制作时不用展示。完成后检查分层，先交付 PSD，再用 CursorFlock 在 Photoshop 里从上到下回放，开启鼠标群展示。
 
-回放展示已保存的图层，制作期间无需持续录屏。演示视频是单独录制的 PS 回放，本版不自动导出 MP4。
+回放展示已保存的图层，制作期间无需持续录屏。发布页提供效果预览，本版不自动导出 MP4。
 
 ### AI 正在 Photoshop 里制作时
 
@@ -57,10 +65,10 @@ AI 使用自己的设计工具制作和交付文件。CursorFlock 的 **PS 跟�
 ### 已有 PSD 时回放图层
 
 1. 桌面版点 **导入** 选择 PSD，或先在 PS 打开原稿，再点 CursorFlock 的 **PS 回放**。首次使用 Mac 可能需要允许自动化。
-2. PS 创建一份未保存的副本。原图层面板保留完整层级，开始时隐藏素材。按图层可见范围的上边缘排序，同高时优先底层。每批同时显示 1–3 层，后续指针提前移动到目标附近，只有当前批次显示控制框。右侧眼睛和选中状态跟着变化。隐藏的原图层始终跳过。
-3. 高宽比达到 1.65 的长图会在演示副本中分段向下移动，完成后恢复全图。需要调整节奏时，先在底栏选择 0.5×、1×、1.5× 或 2×，再点 **PS 回放**。调整的是指针动作节奏，仍等待 PS 确认。点 × 可停止。
+2. PS 创建未保存的演示副本，保留组和图层顺序。CursorFlock 核对本机 PSD 的可见层数和边界。匹配成功后，画布上的临时预览与播放器共用镜头、指针和图层动画，PS 右侧的真实图层面板同步更新。超过 72 层时分批显示，隐藏层不参与回放。
+3. 先在底栏选择 0.5×、1×、1.5× 或 2×，再点 **PS 回放**。长图会自动向下移动，结束后撤去预览，展示 PS 原生副本的全貌。点 × 可停止。切到其他软件时展示暂停，不占用系统鼠标。
 
-主指针带有 AI 编号和分工，辅助指针分散在设计工作区。回放已保存的本机 PSD 时，匹配到的素材会跟随指针短暂浮现，随后由 PS 副本中的真实图层接替。未保存的改动或不支持的图层直接由 PS 显示。整个过程不占用系统鼠标。
+适合连续回放的原件为已保存的本机 RGB 8 位 PSD，最大 32 MB，可见层及蒙版的解码预算为 2400 万像素。未保存、复杂混合或无法完整匹配时，回退到 PS 原生分批显示。此时长图按实际视口分段移动，效果与播放器会有差异。
 
 协作回放要求有本机 Photoshop 和 RGB 原稿，支持 2–512 个可见子层。回放顺序用于展示，无法反推原始制作时间。请勿在回放中编辑副本。只读 **PS 跟随** 始终按实际制作顺序显示，不自动移动视图。若选择 **精准跟随** 再点 **PS 回放**，沿用逐个复制顶层对象的方式。
 
@@ -95,7 +103,7 @@ AI 使用自己的设计工具制作和交付文件。CursorFlock 的 **PS 跟�
 
 ## Windows 与 Mac 快速上手
 
-**直接体验**　下载 [v0.4.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.4.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
+**直接体验**　下载 [v0.5.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.5.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
 
 PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。当前暂不解析 AI、剪映、CAD 或 Blender 工程。
 

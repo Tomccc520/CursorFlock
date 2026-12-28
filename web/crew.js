@@ -7,6 +7,7 @@
 'use strict';
 /** 协作展示只消费可见的绘制信息。角色和小箭头均为视觉提示，不向宿主提交操作。 */
 const Crew=(()=>{
+  const motion=typeof module!=='undefined'?require('./swarm'):Swarm;
   const colors=['#1875ed','#ec591e','#009679','#8945e9','#e72e72','#197eab','#c4419c','#227545'];
   const maxLeads=colors.length,maxHelpers=40,defaultCount=48;
   /** 把进度限制到闭区间并平滑起停。 */
@@ -43,14 +44,14 @@ const Crew=(()=>{
     }
   }
   /** 画布内部回放使用像素区域，归一化后与 PS 悬浮层共享动画。 */
-  function pixelPose(name,box,f,W,H){
+  function pixelPose(name,box,f,W,H,anchor){
     const [l,t,w,h]=box;
-    const pos=pose(name,[l/W,t/H,w/W,h/H],f,W,H);
+    const pos=pose(name,[l/W,t/H,w/W,h/H],f,W,H,anchor);
     const [x,y,b,d]=pos.box;
     return {x:pos.x*W,y:pos.y*H,box:[x*W,y*H,b*W,d*H]};
   }
   /** 从目标范围计算动画选框。拖动保持尺寸，缩放围绕中心，文字按字位推进。 */
-  function pose(name,area,f,W=1,H=1){
+  function pose(name,area,f,W=1,H=1,anchor=area){
     const [x,y,w,h]=area,op=operation(name);
     if(op==='打字'){
       const steps=W===1?0:Math.min(35,Math.max(5,Math.round(w*W/16)));
@@ -60,7 +61,9 @@ const Crew=(()=>{
     if(op==='拖动'||op==='对齐'){
       const t=op==='对齐'?ease(f/.88):f;
       const dx=Math.min(w*.4,78/W)*(1-t),dy=Math.min(h*.38,58/H)*(1-t);
-      const left=x+(x+w*.5>.5?dx:-dx),top=y+(y+h*.5>.5?dy:-dy);
+      // PS 镜头会移动。按原稿位置选定拖入方向，不在图层经过视口中心时突然换边。
+      const [l,b,r,s]=anchor;
+      const left=x+(l+r*.5>.5?dx:-dx),top=y+(b+s*.5>.5?dy:-dy);
       return {x:left+w*.5,y:top+h*.5,box:[left,top,w,h]};
     }
     if(op==='缩放'){
@@ -98,32 +101,82 @@ const Crew=(()=>{
     const steps=Math.min(30,Math.max(5,Math.round(job.box[2]/job.box[3]*1.6)));
     return Math.floor(value*steps)/steps;
   }
+  /** 按图层编号错开预选节奏，文字沿基线移动。画布和 PS 原生分批回放共用。 */
+  function preselect(name,area,id,clock){
+    const [x,y,w,h]=area,t=clock*.003+id*1.7;
+    const u=.08+.7*(.5+.5*Math.cos(t*.42));
+    const v=name==='文字' ? .84 : .08+.64*(.5+.5*Math.sin(t*.58));
+    return {x:x+w*u,y:y+h*v};
+  }
   /** 计算准备、操作和收尾时的落点。每个目标只产生一根主指针。 */
   function targets(jobs,q,view,hidden,image,limit,clock){
     const list=[];
+    // 长图与短海报使用相同的收尾时长，避免少量图层的主指针长时间停在松手处。
+    const release=view.msPerUnit?Math.min(.12,170/view.msPerUnit):.12;
     for(const j of jobs){
-      if(hidden.has(j.id)||j.end<q-.12)continue;
+      if(hidden.has(j.id)||j.end<q-release)continue;
       if(j.start>q+Math.min(.5,3*(j.end-j.start)+.12))break;
       const [x,y,w,h]=LayerPass.rect(j,view,0);
       if(x+w<0||y+h<0||x>view.right||y>view.bottom)continue;
       const name=role(j.label,j.id),f=reveal(j,q,name);
       const wait=Math.max(j.start-q,0),after=Math.max(q-j.end,0),active=!wait&&!after;
-      const t=clock*.003+j.id*1.7;
-      const u=active||after?f:.08+.7*(.5+.5*Math.cos(t*.42));
-      const v=active||after?f:.08+.64*(.5+.5*Math.sin(t*.58));
       const text=name==='文字';
-      const px=x+w*u,py=y+h*(text ? .84 : v);
+      const preview=wait?preselect(name,[x,y,w,h],j.id,clock):null;
+      const priorPreview=wait?preselect(name,[x,y,w,h],j.id,clock-78):null;
+      let px=preview?.x??(x+w*f),py=preview?.y??(y+h*(text ? .84 : f));
+      // 压缩回放也沿播放器轨迹预选。只在抓取前接向手柄，松手后停在实际落点淡出。
+      if(view.film&&!active&&wait<.12){
+        const grip=text?{x:x+w*f,y:y+h*.84}:pixelPose(name,[x,y,w,h],f,view.right,view.bottom,j.box);
+        const mix=ease(wait/.12);
+        px=grip.x+(px-grip.x)*mix;
+        py=grip.y+(py-grip.y)*mix;
+        if(priorPreview){
+          priorPreview.x=grip.x+(priorPreview.x-grip.x)*mix;
+          priorPreview.y=grip.y+(priorPreview.y-grip.y)*mix;
+        }
+      }
       const old=active?reveal(j,q-.012,name):f;
-      const poseAt=active&&name!=='文字'?pixelPose(name,[x,y,w,h],f,view.right,view.bottom):null;
-      const prior=poseAt?pixelPose(name,[x,y,w,h],old,view.right,view.bottom):null;
-      const alpha=after?1-ease(after/.12):1-ease((wait-.18)/.30);
+      const anchor=view.film?j.box:undefined;
+      const poseAt=active&&name!=='文字'?pixelPose(name,[x,y,w,h],f,view.right,view.bottom,anchor):null;
+      const prior=poseAt?pixelPose(name,[x,y,w,h],old,view.right,view.bottom,anchor):null;
+      const alpha=after?1-ease(after/release):1-ease((wait-.18)/.30);
       if(alpha<=0)continue;
       list.push({id:j.id,label:j.label,role:name,x:poseAt?.x??px,y:poseAt?.y??py,f,alpha,active,
-        priority:active?0:wait||after+.25,previous:prior?[prior.x,prior.y]:active?[x+w*old,y+h*(text ? .84 : old)]:null,
+        priority:active?0:wait||after+.25,previous:priorPreview?[priorPreview.x,priorPreview.y]:prior?[prior.x,prior.y]:active?[x+w*old,y+h*(text ? .84 : old)]:null,
         area:[x,y,w,h],box:poseAt?poseAt.box:active?[x,y,w*f,h*(text?1:f)]:null,
         dimensions:[Math.round(j.box[2]*image.width),Math.round(j.box[3]*image.height)]});
     }
     return list.sort((a,b)=>a.priority-b.priority).slice(0,limit);
+  }
+  /** 把重建模式的弧线投影至当前可见画面和两侧留白，避开工作中的素材、标签和相邻指针。 */
+  function replayHelpers(w,h,n,clock,block,exit,workspace,trails){
+    if(n<=0||w<80||h<80)return [];
+    const [x,y,width,height]=workspace;
+    const left=Math.max(0,x),top=Math.max(0,y),right=Math.min(w,x+width),bottom=Math.min(h,y+height);
+    if(right<=left||bottom<=top)return [];
+    const cx=(left+right)/2,cy=(top+bottom)/2;
+    const sx=Math.min(w-24,Math.max(w*.55,(right-left)*1.32)),sy=Math.min(h-24,Math.max(h*.55,(bottom-top)*1.1));
+    const points=[];
+    for(let id=0;id<n;id++){
+      // 给两侧留白分配固定编号，铺满整屏的底图出现时仍有校对指针，避免临时补位闪烁。
+      const flank=id%3===0?ease((.92-(right-left)/w)/.25):0;
+      const center=cx+(id%2?1:-1)*w*.32*flank,span=sx+(w*.37-sx)*flank;
+      const pos=motion.relay(id,clock);
+      const out=exit?ease((exit-(id*13%17)/48)/.64):0;
+      const px=center+(pos.x-.5)*span*(1+out*2),py=cy+(pos.y-.5)*sy*(1+out*2);
+      let gap=Math.min(px,py,w-px,h-py);
+      for(const [l,t,b,d] of block){
+        if(gap<=14)break;
+        gap=Math.min(gap,Math.max(l-px,px-l-b,t-py,py-t-d));
+      }
+      if(gap<=14)continue;
+      for(const q of points)gap=Math.min(gap,Math.hypot(q.x-px,q.y-py)-10);
+      const alpha=ease((gap-14)/18)*(1-out);
+      if(alpha<=.01)continue;
+      const old=trails&&!exit?motion.relay(id,clock-78):null;
+      points.push({id,x:px,y:py,alpha,previous:old?[center+(old.x-.5)*span,cy+(old.y-.5)*sy]:null});
+    }
+    return points;
   }
   /** 固定分区内的异步短程移动。接近主指针、选区或面板时淡出，不重新随机选点。 */
   function helpers(w,h,n,clock,block,exit=0,capacity=n){
@@ -132,21 +185,25 @@ const Crew=(()=>{
     const rows=Math.min(Math.ceil(capacity/cols),Math.floor(h/39));
     const pitchX=w/cols,pitchY=h/rows,points=[];
     const cells=Math.min(n,rows*cols);
+    // 降档只减少可见编号。候补编号从固定容量之后开始，避免撞上现有光标。
+    const slots=Math.min(capacity,rows*cols);
     // 主画面占据中间分区时，优先用两侧空白补位。保留原有路径，避免全体瞬移。
     const extras=block.length&&n>=20&&pitchX>=95&&pitchY>=95?rows*2:0;
     let visible=0;
     for(let i=0;i<cells+extras;i++){
       const extra=i>=cells;
       if(extra&&(visible>=22||points.length>=n))break;
+      // 53 与 1 到 40 互质，降档时分散保留各区的原编号，避免只剩顶部几排。
+      const id=extra?slots+i-cells:cells===slots?i:(i*53)%slots;
       // 两轴共享单调相位，错开转向时间。半径缓变，避免两轴同时到达折返点。
-      const seed=i*2.39996323,seconds=clock*.001;
+      const seed=id*2.39996323,seconds=clock*.001;
       const rate=(1.85+.38*Math.sin(seed*4))*Math.min(1.6,Math.max(.65,226/Math.min(pitchX,pitchY)));
-      const phase=seed+(i%2?-1:1)*(seconds*rate+.21*Math.sin(seconds*1.9+seed));
-      const col=extra?((i-cells)%2?cols-1:0):i%cols;
-      const row=extra?Math.floor((i-cells)/2):Math.floor(i/cols);
+      const phase=seed+(id%2?-1:1)*(seconds*rate+.21*Math.sin(seconds*1.9+seed));
+      const col=extra?((i-cells)%2?cols-1:0):id%cols;
+      const row=extra?Math.floor((i-cells)/2):Math.floor(id/cols);
       const radius=extra ? .162 : .318+.052*Math.sin(seconds*1.38+seed);
       const dx=radius*Math.sin(phase),dy=radius*Math.cos(phase);
-      const out=exit?ease((exit-(i*13%17)/48)/.64):0;
+      const out=exit?ease((exit-(id*13%17)/48)/.64):0;
       const x=(col+.5+dx)*pitchX+(col<cols/2?-1:1)*out*w*.6;
       const y=(row+.5+dy)*pitchY+(row<rows/2?-1:1)*out*h*.44;
       let clearance=100;
@@ -158,7 +215,7 @@ const Crew=(()=>{
       if(extra)for(const q of points)clearance=Math.min(clearance,Math.hypot(q.x-x,q.y-y)-9);
       const alpha=ease((clearance-14)/15)*(1-out)*(extra?ease(22-visible):1);
       visible+=alpha;
-      if(alpha>.01)points.push({id:i,x,y,alpha});
+      if(alpha>.01)points.push({id,x,y,alpha});
     }
     return points;
   }
@@ -205,7 +262,7 @@ const Crew=(()=>{
     c.restore();
   }
   /** 画出变换控制点、对齐参考线、文字插入符和短暂的落点反馈。 */
-  function action(p,a,color,clock,config){
+  function action(p,a,color,config,replay){
     const c=p.c,[x,y,w,h]=a.box,f=a.f;
     c.save();
     if(config.boxes&&w>1&&h>1){
@@ -233,7 +290,7 @@ const Crew=(()=>{
           c.fillText('W '+Math.round(dw*w/(a.area?.[2]||w))+' '+unit,tx+7,ty+10);c.fillText('H '+Math.round(dh*h/(a.area?.[3]||h))+' '+unit,tx+7,ty+24);
         }
       }
-      if(f>.25&&f<1&&op==='对齐'){
+      if(!replay&&f>.25&&f<1&&op==='对齐'){
         c.strokeStyle='#e349dcab';c.beginPath();c.moveTo(a.x,0);c.lineTo(a.x,p.h);c.moveTo(0,a.y);c.lineTo(p.w,a.y);c.stroke();
       }
     }
@@ -361,7 +418,7 @@ const Crew=(()=>{
     }
   }
   /** 所有展示路径共用同一组角色、总数上限与避让规则。 */
-  function paint(p,candidates,config,clock,k,fade=1,exit=0){
+  function paint(p,candidates,config,clock,k,fade=1,exit=0,workspace=null){
     const c=p.c,budget=Math.min(config.count,config.visible??config.count),list=[],block=[];
     const studio=config.studio,zoom=studio?Math.max(.94,Math.min(1.65,p.w/1150,p.h/700)):1;
     const snapshot=p.overlay==='pointers'?[]:null;
@@ -377,15 +434,22 @@ const Crew=(()=>{
       list.push({...a,slot,role:a.role||role(a.label,slot)});
     }
     c.save();c.globalAlpha*=fade;
+    // 每帧只有一组参考线。优先正在操作的主光标，换层时跟随下一位预选指针。
+    if(workspace&&config.boxes&&!exit){
+      const lead=list.find(a=>a.active)||list.find(a=>a.previous&&a.alpha>.55);
+      if(lead)p.crosshair(lead.x,lead.y,'#f768c2');
+    }
     for(const a of list){
       p.hits.push([a.x-5,a.y-5,18,19]);
       if(studio&&a.box&&!exit)studioAction(p,a,colors[a.slot],zoom,config);
       block.push([a.x-28,a.y-26,72,66]);
       if(a.box&&a.area&&a.box!==a.area)block.push(a.box);
-      if(!studio&&!exit&&a.box)action(p,a,colors[a.slot],clock,config);
+      if(!studio&&!exit&&a.box)action(p,a,colors[a.slot],config,workspace);
       if(!exit&&config.trails&&a.previous){
         const [x,y]=a.previous;
+        c.save();c.globalAlpha*=a.alpha??1;
         p.trail(a.x,a.y,x,y,colors[a.slot],p.pointerScale(config,k));
+        c.restore();
       }
     }
     const size=p.pointerScale(config,k);
@@ -407,11 +471,15 @@ const Crew=(()=>{
     // 被合并的目标也要避让，避免同一选区内又出现小箭头。
     for(const a of candidates)if(a.active&&a.area&&!block.includes(a.area))block.push(a.area);
     block.push(...p.hits);
-    const small=studio?studioHelpers(p.w,p.h,n,clock,block):helpers(p.w,p.h,n,clock,block,exit,Math.min(maxHelpers,budget));
+    // 画布和 PS 使用同一组轨迹。按设定数量分区，性能调节不改变在场光标的位置。
+    const capacity=Math.min(maxHelpers,config.count);
+    const small=workspace?replayHelpers(p.w,p.h,n,clock,block,exit,workspace,config.trails):
+      studio?studioHelpers(p.w,p.h,n,clock,block):helpers(p.w,p.h,n,clock,block,exit,capacity);
     for(const point of small){
       c.save();c.globalAlpha*=point.alpha*.90;
-      const color=point.id%5===0?'#658bb1':colors[point.id%maxLeads];
-      const scale=studio?size*point.scale*zoom:size*.59;
+      const color=workspace?motion.palette[point.id%motion.palette.length]:point.id%5===0?'#658bb1':colors[point.id%maxLeads];
+      const scale=workspace?size*.78:studio?size*point.scale*zoom:size*.59;
+      if(point.previous)p.trail(point.x,point.y,...point.previous,color,scale);
       if(studio&&point.pulse<.085){
         const f=point.pulse/.085;
         c.save();c.globalAlpha*=.6*(1-f);c.strokeStyle=color;c.lineWidth=1.4*zoom;
@@ -424,6 +492,6 @@ const Crew=(()=>{
     if(snapshot)p.lastCrew=snapshot;
     c.restore();
   }
-  return {maxLeads,maxHelpers,defaultCount,operation,pose,pixelPose,placeLayers,studioHelpers,departing,leave,ease,timeline,seek,role,reveal,camera,targets,helpers,paint};
+  return {maxLeads,maxHelpers,defaultCount,operation,pose,pixelPose,placeLayers,studioHelpers,departing,leave,ease,timeline,seek,role,reveal,camera,preselect,targets,helpers,replayHelpers,paint};
 })();
 if(typeof module!=='undefined')module.exports=Crew;

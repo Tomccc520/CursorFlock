@@ -85,13 +85,10 @@ class PhotoshopPass {
   }
   /** 预选时在素材内部沿弧线寻找落点，交接给下一批时连续回到操作手柄。 */
   approach(task,pos,time,clock){
-    const [x,y,w,h]=task.box,seed=task.id*2.39996;
-    const t=clock*.001;
-    const pending=!this.live&&task.rank>=this.batch;
-    if(pending){
-      const u=.49+.31*Math.sin(t*2.35+seed)+.08*Math.cos(t*3.1+seed);
-      const v=.5+.33*Math.cos(t*1.88+seed*1.31);
-      return {...pos,x:x+w*u,y:y+h*v};
+    const [x,y,w,h]=task.box;
+    if(!this.live&&task.rank>=this.batch){
+      const name=FollowRoles.role(task.label,task.id);
+      return {...pos,...FollowRoles.preselect(name,task.box,task.id,clock)};
     }
     if(!task.origin||time>=145)return pos;
     const a=FollowRoles.ease(time/145);
@@ -157,7 +154,7 @@ class PhotoshopPass {
     const speed=config.collaboration?Math.min(2,Math.max(.5,config.speed||1)):1;
     const elapsed=(now-this.start)*speed,agents=this.points(painter,elapsed,config,now);
     const previews=config.studio&&this.assets?this.previews(elapsed):null;
-    painter.draw({frame:{agents},previews,projection:this.projection,config,clock:now,lerp:1,rebuild:null,drag:Math.min(1,elapsed/850)});
+    painter.draw({frame:{agents},previews,projection:this.projection,psReplay:config.studio,config,clock:now,lerp:1,rebuild:null,drag:Math.min(1,elapsed/850)});
     // 框选到后段时就请求显示，指针继续绘制。下一批仍由原生确认触发。
     const lead=Math.min(this.span*.32,this.latency*.78*speed);
     if(!this.sent&&elapsed>=(config.collaboration?this.span-lead:1020)){
@@ -211,5 +208,62 @@ class PhotoshopFollow extends PhotoshopPass {
     return agents.length>0;
   }
 }
+/** 同一份 PSD 只排一次时间轴。PS 确认控制可前进的上限，永远不因一次通信而从头开始。 */
+class PhotoshopMovie {
+  /** 对照 PS 的可见图层栈和每个边界，不能核对的文件继续使用原生分批回放。 */
+  static open(source,region,count){
+    const plan=region.split('#')[2];
+    if(!plan||!source?.psd||source.approximate)return null;
+    const rows=plan.split(';'),seen=new Set(),elements=[];
+    if(rows.length!==source.elements.length||rows.length<2)return null;
+    for(const entry of rows){
+      const row=entry.split(',').map(Number),[index,background,...box]=row;
+      const layer=source.elements[index];
+      if(!layer||seen.has(index)||row.length!==6||!row.every(Number.isFinite))return null;
+      // PS 会把首层背景扩展到整张画布，文件中仍只取原始像素。
+      const expanded=background===1&&index===0&&box.join(',')==='0,0,1,1';
+      if(!expanded&&box.some((v,i)=>Math.abs(v-layer.box[i])*(i%2?source.height:source.width)>1.5))return null;
+      seen.add(index);elements.push({...layer,stack:index});
+    }
+    return new PhotoshopMovie({...source,elements},count);
+  }
+  /** 图层按确认进度播放，单独累计等待时长供预选和辅助光标使用。 */
+  constructor(image,count){
+    this.image=image;this.count=count;this.assets=image.elements;
+    this.duration=Math.min(45000,Math.max(6000,image.elements.length*540));
+    this.elapsed=0;this.waited=0;this.confirmed=0;this.sent=false;this.preparing=true;
+  }
+  /** 校验每次回传对应上一批，切换文档或异常进度时停止派发。 */
+  confirm(region){
+    const [record,projection]=region.split('#');
+    const [done,batch]=record.split(';')[1].split(',').map(Number);
+    const m=projection?.split(',').map(Number);
+    if(!this.sent||done!==this.confirmed+(this.batch||0)||!Number.isInteger(batch)||batch<1||
+       done+batch>this.assets.length||m?.length!==4||!m.every(Number.isFinite)||m[2]<=0||m[3]<=0)
+      throw Error('PS 回放进度或视口无法核对，请停止后重新回放');
+    this.confirmed=done;this.batch=batch;this.projection=m;
+    this.sent=false;this.preparing=false;
+  }
+  /** 以图层落位时刻触发一次原生显示；若 PS 较慢，仅在下一次落位前等待。 */
+  draw(painter,now,config,advance){
+    if(this.preparing){
+      if(!this.sent){this.sent=true;advance('prepare');}
+      return;
+    }
+    const step=this.previous==null?0:Math.min(80,Math.max(0,now-this.previous));
+    this.previous=now;
+    const n=this.assets.length,next=this.confirmed+this.batch;
+    const due=next===n?1:FollowRoles.seek((next-.24)/n);
+    const ceiling=next===n?1:FollowRoles.seek((next+.23)/n);
+    const requested=this.elapsed+step*Math.max(.5,Math.min(2,config.speed||1));
+    this.elapsed=Math.min(ceiling*this.duration,requested);
+    // 等待原生回执时不推进图层，也不让辅助光标跟着停顿。回执到达后保持连续。
+    this.waited+=requested-this.elapsed;
+    const progress=this.elapsed/this.duration;
+    painter.draw({movie:this,frame:{agents:[]},config,clock:now,rebuild:progress});
+    if(!this.sent&&progress>=due){this.sent=true;advance('player');}
+  }
+}
+PhotoshopPass.Movie=PhotoshopMovie;
 PhotoshopPass.Follow=PhotoshopFollow;
 if(typeof module!=='undefined')module.exports=PhotoshopPass;

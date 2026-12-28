@@ -8,6 +8,7 @@
 'use strict';
 /** 构建独立于刷新率的协作动作，所有位置都可以从指定时间直接求出。 */
 const Swarm=(()=>{
+  const palette=['#a188ff','#32d5b2','#fc6b91','#59adff','#ffc754','#be77ee','#ff854e','#72df72','#f768c2','#60ddeb','#fb6158','#b6d840'];
   const limit=64,defaults=24,duration=12000,defaultSize=75;
   /** 大小按旧版相同数量、视口下的百分比计算，错误的本机设置回退到默认值。 */
   function pointerSize(value){
@@ -81,6 +82,21 @@ const Swarm=(()=>{
     const dx=b[0]-a[0],dy=b[1]-a[1];
     return {x:a[0]+dx*f-dy*bend,y:a[1]+dy*f+dx*bend};
   }
+  /** 沿群鼠重建的校对落点连续转场。错开出发时间和飞行方向，转弯处混合两侧轨迹。 */
+  function relay(id,ms){
+    // 弧线向外弯，防止转场前后沿原路反折。各指针分布在不同的校对区域。
+    const direction=id%2?-1:1;
+    const time=ms/(1340+noise(id+5)*560)+noise(id+93)*7;
+    /** 使用固定的分工编号，自动降档不会把其他光标重新排队。 */
+    function sample(t){
+      const j=Math.floor(t);
+      return flight(anchor(id,j*direction,40),anchor(id,(j+1)*direction,40),t-j,id);
+    }
+    const a=sample(time-.11),b=sample(time+.11);
+    const span=.54+.53*noise(id+63),offset=(1-span)*.43,theta=id*2.39996323;
+    return {x:.5+(a.x+b.x-1)*.5*span+offset*Math.cos(theta),
+      y:.5+(a.y+b.y-1)*.5*span+offset*Math.sin(theta)};
+  }
   /** 在空闲区间执行校齐、聚集、分派、撤场。重复求值不依赖播放历史。 */
   function point(plan,i,t){
     const count=plan.lanes.length,lane=plan.lanes[i];
@@ -108,6 +124,6 @@ const Swarm=(()=>{
     const to=j+1===hops?b:anchor(i,j+1,count);
     return flight(from,to,q-j,i);
   }
-  return {limit,defaults,duration,defaultSize,pointerSize,divide,schedule,point,ease,unit,flight};
+  return {palette,relay,limit,defaults,duration,defaultSize,pointerSize,divide,schedule,point,ease,unit,flight};
 })();
 if(typeof module!=='undefined')module.exports=Swarm;

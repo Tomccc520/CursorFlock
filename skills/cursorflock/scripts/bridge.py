@@ -404,7 +404,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.4.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.5.0"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

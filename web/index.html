@@ -103,7 +103,7 @@
     <label>移动轨迹<input type="checkbox" id="trails" checked></label>
   </section>
   <footer>
-    <div class="privacyNote"><i data-icon="lock" aria-hidden="true"></i><span id="privacy">图片仅在本机处理</span></div>
+    <div class="privacyNote"><i data-icon="lock" aria-hidden="true"></i><span id="privacy">图片仅在本机处理</span><button id="updateEntry" hidden aria-haspopup="dialog" aria-live="polite">检查更新</button></div>
     <div class="projectLinks">
       <a data-project="author" href="https://www.tomda.top/" target="_blank" rel="noopener noreferrer" title="Tomda 个人网站 · www.tomda.top"><i data-icon="globe" aria-hidden="true"></i>Tomda 个人网站<i data-icon="external" aria-hidden="true"></i></a>
       <a data-project="repository" href="https://github.com/Tomccc520/CursorFlock" target="_blank" rel="noopener noreferrer" title="GitHub · Tomccc520/CursorFlock"><i data-icon="code" aria-hidden="true"></i>GitHub 开源<i data-icon="external" aria-hidden="true"></i></a>
@@ -111,6 +111,14 @@
   </footer>
 </aside>
 </main>
+<dialog id="updatePanel" aria-labelledby="updateTitle">
+  <div class="headline"><h2 id="updateTitle">CursorFlock 更新</h2><button id="updateClose" aria-label="关闭"><i data-icon="x"></i></button></div>
+  <p id="updateVersion"></p>
+  <strong id="updateStatus" role="status"></strong>
+  <label>启动时自动检查更新<input type="checkbox" id="autoUpdate"></label>
+  <p>每天最多自动查询一次 GitHub 正式版。图片、PSD 和任务记录仅在本机处理。下载和安装由你决定。</p>
+  <div class="actions"><button id="checkUpdate" class="minor">重新检查</button><a id="updateDownload" data-project="releases" href="https://github.com/Tomccc520/CursorFlock/releases/latest" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
+</dialog>
 <dialog id="help" aria-labelledby="helpTitle">
   <div class="headline"><div class="platforms">CursorFlock <span>Windows</span><span>macOS</span></div><button id="close" aria-label="关闭"><i data-icon="x"></i></button></div>
   <div class="tagline" lang="en">Turn AI Work into Visual Stories.</div>
@@ -167,5 +175,5 @@
 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd" id="imagefile" hidden>
 <input type="file" id="logfile" accept=".jsonl,.ndjson,.flock" hidden>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/psd-reader.js"></script><script src="psd.js"></script><script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="crew.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="photoshop.js"></script><script src="app.js"></script>
+<script src="vendor/psd-reader.js"></script><script src="psd.js"></script><script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="crew.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="photoshop.js"></script><script src="updates.js"></script><script src="app.js"></script>
 </body></html>
