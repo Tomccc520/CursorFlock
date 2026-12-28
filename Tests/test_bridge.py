@@ -41,11 +41,24 @@ class RecordTests(unittest.TestCase):
                 record=Path("C:/Test/session.jsonl" if windows else "/tmp/session.jsonl")
                 status=bridge.launch(record,cursors=4,live=True)
                 command=proc.call_args.args[0]
-                self.assertEqual(command[-5:],["--ps-live","--record",str(record),"--cursors","4"])
+                self.assertEqual(command[-6:],["--ps-live","--record",str(record),"--cursors","4","--precise"])
                 self.assertNotIn("--photoshop",command)
                 if not windows:
                     self.assertIn("-g",command)
                 self.assertEqual(status,"open_requested")
+
+    def test_psd_route(self):
+        """已有分层原件默认进入 PS 协作版，只有指定播放器才留在本地独立回放。"""
+        source = str(Path(__file__).resolve().parent / "fixtures/test.psd")
+        with patch.object(bridge,"launch",return_value="open_requested") as start:
+            for options,team,count,ps in [({},True,48,True),({"photoshop":False},False,24,False),
+                                          ({"collaboration":False},False,4,True),({"overlay":True},False,24,False)]:
+                result=bridge.invoke("flock_rebuild",dict(image_path=source,**options))
+                self.assertEqual(result["effect"],"photoshop" if ps else "psd_layers")
+                start.assert_called_with(Path(source),options.get("overlay",False),count,ps,collaboration=team)
+            start.reset_mock()
+            bridge.invoke("flock_rebuild",dict(image_path=source,open_player=False))
+            start.assert_not_called()
 
     def test_tail(self):
         """最后一行可跨任意分块边界。半行或损坏数据不能回退到上一行。"""

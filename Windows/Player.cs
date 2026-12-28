@@ -34,7 +34,9 @@ namespace CursorFlock
         Decoder decoder;
         Overlay overlay;
         PhotoshopSession psSession;
-        bool LiveLaunch=>Array.IndexOf(args,"--ps-live")>=0;
+        bool IllustratorLaunch=>Array.IndexOf(args,"--ai-live")>=0;
+        bool TeamLaunch=>Array.IndexOf(args,"--precise")<0;
+        bool LiveLaunch=>Array.IndexOf(args,"--ps-live")>=0||IllustratorLaunch;
 
         /// 从独立的桌面进程启动，不在系统中注册文件关联。
         [STAThread] static void Main(string[] args)
@@ -66,9 +68,20 @@ namespace CursorFlock
             title.Background=Brushes.Transparent;
             title.MouseLeftButtonDown += (s,e)=>{ if(e.ClickCount==2) ToggleSize(); else DragMove(); };
             if(LiveLaunch||Array.IndexOf(args,"--overlay")>=0||Array.IndexOf(args,"--photoshop")>=0){Opacity=0;ShowActivated=false;}
+            AllowDrop=true;
+            PreviewDrop+=DropPSD;
             Loaded += Initialize;
             timer.Tick += (s,e)=>ReadMore(false);
             Closed += (s,e)=>{ psSession=null;Stop(); overlay?.Dispose(); page.Dispose(); };
+        }
+
+        /// 拖入本地 PSD 时只使用系统提供的路径，其他格式仍交给网页播放器。
+        void DropPSD(object sender,DragEventArgs e){
+            if(overlay==null||overlay.Active||!(e.Data.GetData(DataFormats.FileDrop) is string[] paths)||
+               paths.Length==0||!paths[0].EndsWith(".psd",StringComparison.OrdinalIgnoreCase))return;
+            e.Handled=true;
+            Send(new {action="endDrop"});
+            try { Open(paths[0]); } catch(Exception error){ Report(error.Message); }
         }
 
         /// 标题栏控件不占用网页画布的点击区域。
@@ -118,6 +131,9 @@ namespace CursorFlock
                 // 将离线资源映射到专用虚拟域，避免中文路径和空格影响来源校验。
                 core.SetVirtualHostNameToFolderMapping("cursorflock.invalid",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"web"),
                     CoreWebView2HostResourceAccessKind.Deny);
+                if(Array.IndexOf(args,"--player")>=0)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.flockPlayerOnly=true");
+                if(!TeamLaunch)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.flockPrecise=true");
+                else if(Array.IndexOf(args,"--collaboration")>=0)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.flockCollaboration=true");
                 core.Navigate(home);
             } catch(Exception error) {
                 MessageBox.Show("无法启动播放器。请检查 Microsoft Edge WebView2 运行时，也可用浏览器打开 web/index.html。\n"+error.Message,Title);
@@ -137,11 +153,11 @@ namespace CursorFlock
             if(LiveLaunch){
                 if(i<0||i+1>=args.Length||!args[i+1].EndsWith(".jsonl",StringComparison.OrdinalIgnoreCase)){Close();return;}
                 Open(args[i+1]);
-                if(input!=null)WatchPhotoshop(count==0?40:count);
+                if(input!=null)WatchPhotoshop(count==0?48:count,IllustratorLaunch,TeamLaunch);
                 return;
             }
             if(Array.IndexOf(args,"--photoshop")>=0){
-                StartPhotoshop(i>=0&&i+1<args.Length?args[i+1]:"",count==0?40:count);
+                StartPhotoshop(i>=0&&i+1<args.Length?args[i+1]:"",count==0?48:count,TeamLaunch);
                 return;
             }
             if(i>=0 && i+1<args.Length) Open(args[i+1],count);
@@ -159,21 +175,28 @@ namespace CursorFlock
         }
 
         /// 每次只允许一个 COM 查询，绑定首个文档，失焦时暂停，切换文档时清空动画。
-        async void WatchPhotoshop(int count){
+        async void WatchPhotoshop(int count,bool illustrator,bool team){
             if(psSession!=null||overlay.Active)return;
-            var session=psSession=new PhotoshopSession("",count,true);
+            var session=psSession=new PhotoshopSession("",count,true,illustrator,team);
+            if(illustrator){
+                overlay.Illustrator=overlay.Following=true;
+                Send(new {action="psObserve",label="",region="",count=session.Count});
+                overlay.Begin();
+            }
             var deadline=DateTime.UtcNow.AddSeconds(90);
             if(!LiveLaunch)Send(new {action="psWaiting",active=true});
             try {
                 while(psSession==session){
                     if(!overlay.Active&&DateTime.UtcNow>deadline)throw new InvalidOperationException("未找到前台 PS 文档，跟随已取消");
-                    if(overlay.PhotoshopFront()){
+                    if(overlay.AdobeFront()){
                         await session.Advance();
                         if(psSession!=session)return;
-                        if(overlay.PhotoshopFront()){
-                            if(session.Bounds.HasValue){
+                        if(overlay.AdobeFront()){
+                            if(illustrator){
+                                Send(new {action="psObserve",illustrator=session.Illustrator,label=session.Label,region=session.Region,count=session.Count});
+                            }else if(session.Bounds.HasValue){
                                 overlay.AlignPhotoshop(session.Bounds.Value);
-                                Send(new {action="psObserve",label=session.Label,region=session.Region,count=session.Count});
+                                Send(new {action="psObserve",illustrator=session.Illustrator,label=session.Label,region=session.Region,count=session.Count});
                                 if(!overlay.Active){
                                     overlay.Photoshop=overlay.Following=true;
                                     overlay.Begin();
@@ -191,10 +214,10 @@ namespace CursorFlock
         }
 
         /// 只使用当前文档或命令行显式给出的源文件，演示文档由 PS 新建。
-        void StartPhotoshop(string path,int count)
+        void StartPhotoshop(string path,int count,bool team)
         {
             if(psSession!=null)return;
-            psSession=new PhotoshopSession(path,count);
+            psSession=new PhotoshopSession(path,count,team:team);
             AdvancePhotoshop(true);
         }
 
@@ -211,7 +234,7 @@ namespace CursorFlock
                 }
                 await session.Advance();
                 if(session!=psSession)return;
-                Send(new {action="psFrame",label=session.Label,region=session.Region,count=session.Count});
+                Send(new {action="psFrame",preview=session.Preview,label=session.Label,region=session.Region,count=session.Count});
                 if(first)overlay.Photoshop=true;
                 if(!session.Done&&session.Bounds.HasValue)overlay.AlignPhotoshop(session.Bounds.Value);
                 if(first)overlay.Begin();
@@ -250,13 +273,14 @@ namespace CursorFlock
                     case "projectLink":
                         if(msg.TryGetValue("id",out var id)) OpenProjectLink(id);
                         break;
+                    case "aiWatch":
                     case "psWatch":
                         int.TryParse(msg["count"],out int pointers);
-                        WatchPhotoshop(pointers);break;
+                        WatchPhotoshop(pointers,msg["action"]=="aiWatch",msg.TryGetValue("team",out var watchTeam)&&watchTeam=="1");break;
                     case "psCancel": CancelWatch();break;
                     case "psStart":
                         int.TryParse(msg["count"],out int requested);
-                        StartPhotoshop("",requested);break;
+                        StartPhotoshop("",requested,msg.TryGetValue("team",out var replayTeam)&&replayTeam=="1");break;
                     case "psNext": AdvancePhotoshop();break;
                     case "restorePlayer": overlay.Return();break;
                     case "quitPlayer": Close();break;
@@ -264,7 +288,8 @@ namespace CursorFlock
                     case "copy": Clipboard.SetText(msg["text"]);break;
                     case "open":
                         var pick=new OpenFileDialog { Filter="图片或任务|*.jsonl;*.ndjson;*.flock;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.psd" };
-                        if(pick.ShowDialog(this)==true)Open(pick.FileName);
+                        int.TryParse(msg.TryGetValue("count",out var requestedCount)?requestedCount:"0",out int selectedCount);
+                        if(pick.ShowDialog(this)==true)Open(pick.FileName,selectedCount);
                         break;
                     case "save":
                         var save=new SaveFileDialog { FileName="CursorFlock.jsonl",Filter="任务记录|*.jsonl" };
@@ -296,6 +321,10 @@ namespace CursorFlock
             if(file.FullName.StartsWith(@"\\") || (file.Attributes & FileAttributes.ReparsePoint)!=0 || file.Length>Limit)
                 throw new IOException("请选择 32 MB 内的本地普通文件");
             string ext=file.Extension.ToLowerInvariant().TrimStart('.');
+            if(ext=="psd"&&Array.IndexOf(args,"--player")<0&&Array.IndexOf(args,"--overlay")<0){
+                StartPhotoshop(file.FullName,count>0?count:48,true);
+                return;
+            }
             if(ext=="jpg")ext="jpeg";
             if(ext=="png"||ext=="jpeg"||ext=="gif"||ext=="webp"||ext=="psd"){
                 if(ext=="psd")ext="vnd.adobe.photoshop";
@@ -325,17 +354,32 @@ namespace CursorFlock
                 tail=tail.Substring(end);
                 if(!LiveLaunch)Send(new {action="receive",text,reset=first});
                 string trimmed=text.TrimEnd();
-                if(Terminal(trimmed.Substring(trimmed.LastIndexOf('\n')+1))){Stop();if(LiveLaunch)Close();}
+                var lastLine=trimmed.Substring(trimmed.LastIndexOf('\n')+1);
+                if(Terminal(lastLine)){
+                    Stop();
+                    if(LiveLaunch){
+                        psSession=null;
+                        if(TeamLaunch&&overlay.Active&&Terminal(lastLine,true))FinishCrew();
+                        else Close();
+                    }
+                }
             } catch(Exception error) { Report(error.Message); }
         }
 
+        /// 让最后一组指针异步退出，避免关闭时阻塞界面线程。
+        async void FinishCrew(){
+            Send(new {action="finishCrew"});
+            await System.Threading.Tasks.Task.Delay(860);
+            if(IsLoaded)Close();
+        }
+
         /// 半行、非 JSON 或非终态均不能结束跟随。
-        bool Terminal(string line)
+        bool Terminal(string line,bool successOnly=false)
         {
             if(!line.TrimEnd().EndsWith("}"))return false;
             try {
                 var record=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(line);
-                return record.TryGetValue("type",out var kind) && (Equals(kind,"done")||Equals(kind,"error"));
+                return record.TryGetValue("type",out var kind) && (Equals(kind,"done")||!successOnly&&Equals(kind,"error"));
             } catch(ArgumentException) { return false; }
               catch(InvalidOperationException) { return false; }
         }

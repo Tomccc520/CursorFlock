@@ -105,6 +105,8 @@ final class CanvasOverlay: NSObject {
     private var manual = false
     var photoshop = false
     var following = false
+    var illustrator = false
+    var followReady: Bool { ready && output?.isVisible == true && target?.bundleIdentifier == "com.adobe.illustrator" }
     var onFinish: (() -> Void)?
     /// 只允许在已框选的同一个 Photoshop 前台进程里继续添加图层。
     var canAdvance: Bool {
@@ -160,7 +162,7 @@ final class CanvasOverlay: NSObject {
         item.button?.image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "CursorFlock")
         item.button?.toolTip = "CursorFlock · 返回播放器或重新框选"
         let menu = NSMenu()
-        if !following { menu.addItem(withTitle: "重新选择画布…", action: #selector(choose), keyEquivalent: "").target = self }
+        if !following || illustrator { menu.addItem(withTitle: "重新选择画布…", action: #selector(choose), keyEquivalent: "").target = self }
         menu.addItem(withTitle: "返回播放器", action: #selector(finish), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 CursorFlock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
@@ -177,7 +179,7 @@ final class CanvasOverlay: NSObject {
             target = app
             material = false
             present(rect)
-        } else if following { finish() } else { choose() }
+        } else if following && !illustrator { finish() } else { choose() }
     }
 
     /// 移除选区与展示面板，防止旧回调再次把上一幅画面显示到桌面。
@@ -197,7 +199,7 @@ final class CanvasOverlay: NSObject {
 
     /// 让用户先切换到目标软件。面板只在设置时出现，展示时没有任何工具条。
     @objc private func choose() {
-        if following { finish(); return }
+        if following && !illustrator { finish(); return }
         guard active, let frame = NSScreen.main?.visibleFrame else { return }
         clearPanels()
         let p = panel(NSRect(x: frame.midX-246, y: frame.maxY-114, width: 492, height: 96))
@@ -211,17 +213,17 @@ final class CanvasOverlay: NSObject {
         bg.wantsLayer = true
         bg.layer?.cornerRadius = 14
         bg.layer?.masksToBounds = true
-        let caption = NSTextField(labelWithString: photoshop ? "Photoshop 联动 · 框选空白演示画布后将逐层搭建" : "先切到目标软件，再选展示方式并拖出画布范围")
+        let caption = NSTextField(labelWithString: illustrator ? "切到 Illustrator，框选整个绘图区，包含画板外灰色区域" : photoshop ? "Photoshop 联动 · 框选空白演示画布后将逐层搭建" : "先切到目标软件，再选展示方式并拖出画布范围")
         caption.font = .systemFont(ofSize: 14, weight: .medium)
-        let note = NSTextField(labelWithString: photoshop ? "请保持画布位置与缩放，点 × 停止。原稿不会被保存或覆盖" : "展示时鼠标可穿透，点菜单栏光标图标返回")
+        let note = NSTextField(labelWithString: illustrator ? "排除工具栏、标尺、滚动条和面板。移动窗口后请重新框选。" : photoshop ? "请保持画布位置与缩放，点 × 停止。原稿不会被保存或覆盖" : "展示时鼠标可穿透，点菜单栏光标图标返回")
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
-        let pointers = NSButton(title: photoshop ? "框选 PS 画布" : "仅鼠标群", target: self, action: #selector(pick(_:)))
+        let pointers = NSButton(title: illustrator ? "框选 AI 工作区" : photoshop ? "框选 PS 画布" : "仅鼠标群", target: self, action: #selector(pick(_:)))
         let both = NSButton(title: "鼠标和素材", target: self, action: #selector(pick(_:)))
         both.tag = 1
         let cancel = NSButton(title: "取消", target: self, action: #selector(finish))
         let quit = NSButton(title: "关闭软件", target: NSApp, action: #selector(NSApplication.terminate(_:)))
-        let actions = NSStackView(views: photoshop ? [pointers, cancel, quit] : [pointers, both, cancel, quit])
+        let actions = NSStackView(views: (photoshop || illustrator) ? [pointers, cancel, quit] : [pointers, both, cancel, quit])
         actions.spacing = 10
         let stack = NSStackView(views: [caption, note, actions])
         stack.orientation = .vertical
@@ -239,6 +241,7 @@ final class CanvasOverlay: NSObject {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { NSSound.beep(); return }
         if photoshop && app.bundleIdentifier != "com.adobe.Photoshop" { NSSound.beep(); return }
+        if illustrator && app.bundleIdentifier != "com.adobe.illustrator" { NSSound.beep(); return }
         manual = photoshop
         material = !photoshop && button.tag == 1
         target = app
@@ -317,6 +320,7 @@ final class CanvasOverlay: NSObject {
         status = nil
         photoshop = false
         following = false
+        illustrator = false
         automaticRect = nil
         manual = false
         onFinish?()

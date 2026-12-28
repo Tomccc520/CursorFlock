@@ -23,7 +23,7 @@ const PsdLayers=(()=>{
     }
   }
   /** 只解析本机明确选择的文件。任务记录中的图片仍走原有的格式白名单。 */
-  function read(buffer){
+  function read(buffer,limit=64000000){
     if(buffer.byteLength>32*1024*1024)throw Error('请选择 32 MB 内的 PSD');
     const header=new DataView(buffer);
     if(buffer.byteLength<26||header.getUint32(0)!==0x38425053||header.getUint16(4)!==1)
@@ -62,7 +62,7 @@ const PsdLayers=(()=>{
           const m=layer.mask;
           pixels+=Math.max(0,m.right-m.left)*Math.max(0,m.bottom-m.top);
         }
-        if(pixels>64000000||elements.length>=512)throw Error('可见图层过多或像素总量过大，请分组导出较小的 PSD');
+        if(pixels>limit||elements.length>=512)throw Error('可见图层过多或像素总量过大，请分组导出较小的 PSD');
         const sprite=document.createElement('canvas');
         sprite.width=w;sprite.height=h;
         try{
@@ -83,10 +83,10 @@ const PsdLayers=(()=>{
     return {psd:true,width,height,elements,approximate,duration:Math.max(6000,Math.min(60000,1600*elements.length))};
   }
   /** 桌面端传入本机文件的 Base64，网页导入则直接使用原始字节。 */
-  function fromURL(data){
+  function fromURL(data,limit){
     const bytes=atob(data.slice(data.indexOf(',')+1)),buffer=new Uint8Array(bytes.length);
     for(let i=0;i<bytes.length;i++)buffer[i]=bytes.charCodeAt(i);
-    return read(buffer.buffer);
+    return read(buffer.buffer,limit);
   }
   return {read,fromURL};
 })();

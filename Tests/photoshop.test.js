@@ -158,3 +158,26 @@ test('JSX 跟随仅查询绑定文档，不触发打开、复制、保存和选�
   assert.match(run('watch:12'),/^12\|\|offscreen/);
   assert.match(run('watch:invalid'),/^error/);
 });
+
+/** 运行发布版排程函数，验证纵向顺序独立于原始层栈。 */
+function pagePlan(jobs,aspect){
+  const code=jsx.slice(0,jsx.indexOf('    var source, target'))+
+    'orderPage(jobs);return groupSize(jobs,aspect);})()';
+  return vm.runInNewContext(code,{jobs,aspect});
+}
+property('任意图层堆叠按顶部位置排序，同高保持叠放关系，批次不会跨屏',int=>{
+  const jobs=Array.from({length:2+int(40)},(_,i)=>({rank:i,box:[int(8)/10,int(10)/10,.15,.08]}));
+  const n=pagePlan(jobs,5);
+  assert.ok(n>=1&&n<=3);
+  for(let j=1;j<jobs.length;j++){
+    const a=jobs[j-1],b=jobs[j];
+    assert.ok(a.box[1]<b.box[1]||a.box[1]===b.box[1]&&a.rank<b.rank);
+    if(j<n)assert.equal(b.box[1],jobs[0].box[1]);
+  }
+});
+test('全页背景单独出现，同一行的不同目标合为一批，重叠框不重复占位',()=>{
+  const row=[0,.3,.6].map((x,rank)=>({rank,box:[x,.1,.25,.18]}));
+  assert.equal(pagePlan(row,4),3);
+  assert.equal(pagePlan([...row,{rank:3,box:[0,0,1,1]}],4),1);
+  assert.equal(pagePlan([row[0],row[0]],4),1);
+});

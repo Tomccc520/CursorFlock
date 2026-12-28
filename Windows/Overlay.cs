@@ -59,16 +59,17 @@ namespace CursorFlock
         Rect previous;
         WindowState state;
         bool active,showing;
-        internal bool Photoshop,Following;
+        internal bool Photoshop,Following,Illustrator;
         internal bool Active=>active;
 
         /// 检查是否为当前 Photoshop 进程，不读取窗口标题和文档内容。
-        internal bool PhotoshopFront(){
+        internal bool AdobeFront(){
+            if(Illustrator&&!showing)return false;
             GetWindowThreadProcessId(GetForegroundWindow(),out uint current);
             if(current==0 || (active && current!=pid))return false;
             try{
                 using(var app=System.Diagnostics.Process.GetProcessById((int)current))
-                    return app.ProcessName.Equals("Photoshop",StringComparison.OrdinalIgnoreCase);
+                    return app.ProcessName.Equals(Illustrator?"Illustrator":"Photoshop",StringComparison.OrdinalIgnoreCase);
             }catch(ArgumentException){return false;}
         }
         Rectangle? automaticRect;
@@ -115,7 +116,7 @@ namespace CursorFlock
                 style=GetStyle(Handle,-20);
             }
             generation++;active=true;tray.Visible=true;
-            tray.ContextMenuStrip.Items[0].Visible=!Following;
+            tray.ContextMenuStrip.Items[0].Visible=!Following||Illustrator;
             host.Hide();timer.Stop();CloseTools();
             if(Photoshop&&automaticRect.HasValue&&!manual){
                 target=GetForegroundWindow();
@@ -127,12 +128,13 @@ namespace CursorFlock
                         }
                 } catch(ArgumentException){}
             }
-            if(Following){Return();return;}
+            if(Following&&!Illustrator){Return();return;}
             var rect=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
             prompt=new ToolPanel(new Rectangle(rect.Left+rect.Width/2-256,rect.Top+32,512,112));
-            prompt.Controls.Add(new Forms.Label {Text=Photoshop?"切到 Photoshop，框选新的空白画布。点 × 停止联动。":"先切到目标软件，再选模式并拖出范围。双击托盘图标返回。",
+            prompt.Controls.Add(new Forms.Label {Text=Illustrator?"切到 Illustrator，框选整个绘图区（含灰色区域），排除标尺、工具栏和面板。":Photoshop?"切到 Photoshop，框选新的空白画布。点 × 停止联动。":"先切到目标软件，再选模式并拖出范围。双击托盘图标返回。",
                 TextAlign=ContentAlignment.MiddleCenter,Bounds=new Rectangle(4,4,504,48)});
-            if(Photoshop)AddButton("框选 PS 画布",90,()=>Pick(false));
+            if(Illustrator)AddButton("框选 AI 工作区",90,()=>Pick(false));
+            else if(Photoshop)AddButton("框选 PS 画布",90,()=>Pick(false));
             else {
                 AddButton("仅鼠标群",13,()=>Pick(false));
                 AddButton("鼠标和素材",137,()=>Pick(true));
@@ -157,10 +159,10 @@ namespace CursorFlock
             target=GetForegroundWindow();
             GetWindowThreadProcessId(target,out pid);
             if(pid==0||pid==System.Diagnostics.Process.GetCurrentProcess().Id){System.Media.SystemSounds.Beep.Play();return;}
-            if(Photoshop){
+            if(Photoshop||Illustrator){
                 try {
                     using(var app=System.Diagnostics.Process.GetProcessById((int)pid))
-                        if(!app.ProcessName.Equals("Photoshop",StringComparison.OrdinalIgnoreCase)){
+                        if(!app.ProcessName.Equals(Illustrator?"Illustrator":"Photoshop",StringComparison.OrdinalIgnoreCase)){
                             System.Media.SystemSounds.Beep.Play();return;
                         }
                 } catch(ArgumentException){return;}
@@ -231,7 +233,7 @@ namespace CursorFlock
         {
             if(!active)return;
             generation++;timer.Stop();active=showing=false;tray.Visible=false;
-            Photoshop=manual=Following=false;automaticRect=null;OnFinish?.Invoke();
+            Photoshop=manual=Following=Illustrator=false;automaticRect=null;OnFinish?.Invoke();
             if(!host.IsLoaded)return;
             CloseTools();host.Hide();host.Topmost=false;host.ShowActivated=true;
             host.Layout(false);SetStyle(Handle,-20,style);

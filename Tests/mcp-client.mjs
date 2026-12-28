@@ -51,18 +51,34 @@ try {
   await invoke(a,'flock_rebuild',{image_path:resolve('README.md')},true);
   // 真实 PSD 路径不产生含隐藏图层的记录，实时预览按层名强制走跟随模式。
   const psd=await invoke(a,'flock_rebuild',{image_path:resolve('Tests/fixtures/test.psd'),cursor_count:40});
-  assert.equal(psd.effect,'psd_layers');
+  assert.equal(psd.effect,'photoshop');
+  assert.equal(psd.cursor_count,40);
+  const local=await invoke(a,'flock_rebuild',{image_path:psd.source,photoshop:false});
+  assert.equal(local.effect,'psd_layers');
+  const precise=await invoke(a,'flock_rebuild',{image_path:psd.source,collaboration:false});
+  assert.equal(precise.cursor_count,4);
+  await invoke(a,'flock_rebuild',{image_path:psd.source,photoshop:true,overlay:true},true);
   assert.equal(psd.player,'not_opened');
   assert.ok(!psd.record&&!psd.task_id);
   const linked=await invoke(a,'flock_rebuild',{image_path:psd.source,photoshop:true});
   assert.equal(linked.effect,'photoshop');
-  assert.equal(linked.cursor_count,4);
+  assert.equal(linked.cursor_count,48);
   assert.equal(linked.player,'not_opened');
   await invoke(a,'flock_rebuild',{image_path,photoshop:true},true);
   // 只读跟随不需要图片或坐标。无桌面窗口时不误报 PS 已连接。
   const watch={title:'只读 PS 跟随',steps:['制作'],photoshop_live:true};
   for(const conflict of [{overlay:true},{effect:'layers'},{open_player:false}]){
     await invoke(a,'flock_start',{...watch,...conflict},true);
+  }
+  await invoke(a,'flock_start',{...watch,illustrator_live:true},true);
+  // 设计软件只允许绑定一个，只读协作展示保留模式和数量供客户端检查。
+  for(const key of ['illustrator_live','photoshop_live']){
+    const team=await invoke(a,'flock_start',{title:'协作展示',steps:['排版'],[key]:true});
+    assert.equal(team[key],true);
+    assert.equal(team.player,'record_only');
+    await invoke(a,'flock_finish',{task_id:team.task_id,outcome:'done',message:'完成'});
+    const frames=timeline.read(await readFile(team.record,'utf8')).frames;
+    assert.ok(frames.every(f=>f.collaboration&&f.cursorCount===48));
   }
   const live=await invoke(a,'flock_start',watch);
   assert.equal(live.player,'record_only');

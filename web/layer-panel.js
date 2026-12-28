@@ -38,7 +38,8 @@ class LayerPanel {
     entry.onclick=()=>{
       if(mode==='live'||mode==='review'&&!current()?.presentation){this.selected=job;invalidate();return;}
       setPlaying(false);setFollow(true);
-      seekTo(duration*(job.end+.00001)/this.count);
+      const fraction=(job.end+.00001)/this.count;
+      seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));
       this.selected=job;
     };
     item.append(eye,entry);return item;

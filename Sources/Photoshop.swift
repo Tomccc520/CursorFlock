@@ -11,14 +11,20 @@ final class PhotoshopSession {
     typealias Frame = (label: String, region: String, rect: NSRect?)
     let count: Int
     let following: Bool
+    let illustrator: Bool
+    private let team: Bool
+    var bundleID: String { illustrator ? "com.adobe.illustrator" : "com.adobe.Photoshop" }
     var receive: ((Result<Frame,Error>) -> Void)?
     private let path: String
     private var token = ""
+    private(set) var preview: String?
     private var busy = false
     private var done = false
 
     /// 保存显式选择的源路径，空路径表示 Photoshop 当前活动文档。
-    init(path: String, count: Int, following: Bool = false) {
+    init(path: String, count: Int, following: Bool = false, illustrator: Bool = false, team: Bool = false) {
+        self.illustrator = illustrator
+        self.team = team
         self.following = following
         if following { token = "watch:0" }
         self.path = path
@@ -29,26 +35,45 @@ final class PhotoshopSession {
     func advance() {
         guard !busy, !done else { return }
         busy = true
-        let key = token, input = path
+        let key = token, input = path, name = illustrator ? "Illustrator" : "Photoshop", team = self.team
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let response = Self.run(input, key)
-            DispatchQueue.main.async { [weak self] in self?.deliver(response) }
+            let response = Self.run(input, key, name, team)
+            let data = team && key.isEmpty ? Self.previewData(response,input) : nil
+            DispatchQueue.main.async { [weak self] in
+                self?.preview = data
+                self?.deliver(response)
+            }
         }
     }
 
+    /// 在后台读取 PS 确认已保存的当前原件。仅在本地内存中用于演示，失败不影响原生回放。
+    private static func previewData(_ response:String,_ input:String) -> String? {
+        let parts=response.components(separatedBy:"|")
+        guard parts.count==5, let path=parts.last?.removingPercentEncoding, path.hasPrefix("/") else {return nil}
+        let url=URL(fileURLWithPath:path).standardizedFileURL
+        guard url.pathExtension.lowercased()=="psd",
+              input.isEmpty || URL(fileURLWithPath:input).standardizedFileURL==url,
+              let attr=try? url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey,.volumeIsLocalKey]),
+              attr.isRegularFile==true, attr.isSymbolicLink==false, attr.volumeIsLocal==true,
+              let bytes=attr.fileSize,bytes<=32*1024*1024,
+              let data=try? Data(contentsOf:url),data.count==bytes,data.starts(with:[56,66,80,83])
+        else {return nil}
+        return data.base64EncodedString()
+    }
+
     /// 参数与 JSX 脚本始终分离，避免路径和图层名称被当作代码。
-    private static func run(_ input: String, _ key: String) -> String {
-        guard let bridge = Bundle.main.path(forResource:"Photoshop", ofType:"applescript"),
-              let jsx = Bundle.main.path(forResource:"Photoshop", ofType:"jsx") else { return "error|缺少 PS 通信脚本" }
+    private static func run(_ input: String, _ key: String, _ name: String, _ team: Bool) -> String {
+        guard let bridge = Bundle.main.path(forResource:name, ofType:"applescript"),
+              let jsx = Bundle.main.path(forResource:name, ofType:"jsx") else { return "error|缺少设计软件通信脚本" }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
-        process.arguments = [bridge, jsx, input, key]
+        process.arguments = [bridge, jsx, input, key, team ? "team" : "precise"]
         process.standardOutput = output
         process.standardError = output
-        do { try process.run() } catch { return "error|无法启动 Photoshop 脚本" }
+        do { try process.run() } catch { return "error|无法启动设计软件脚本" }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return "error|PS 通信失败，请检查 Photoshop 和系统的自动化权限" }
+        guard process.terminationStatus == 0 else { return "error|通信失败，请检查设计软件和系统自动化权限" }
         return String(decoding:data, as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
     }
 
@@ -58,9 +83,9 @@ final class PhotoshopSession {
         if following && value == "wait" { receive?(.success(("", "", nil))); return }
         if !following && value == "done" { done = true; receive?(.success(("", "", nil))); return }
         let fields = value.components(separatedBy:"|")
-        guard fields.count == 4, fields[0].range(of:following ? "^[0-9]+$" : "^[0-9]+(,[0-9]+){5}$",options:.regularExpression) != nil else {
+        guard fields.count == 4 || (team && !following && token.isEmpty && fields.count == 5), fields[0].range(of:following ? "^[0-9]+$" : "^[0-9]+(,[0-9]+){5,2564}$",options:.regularExpression) != nil else {
             done = true
-            let message = value.hasPrefix("error|") ? String(value.dropFirst(6)) : "Photoshop 没有返回图层信息"
+            let message = value.hasPrefix("error|") ? String(value.dropFirst(6)) : "设计软件没有返回有效的定位信息"
             receive?(.failure(NSError(domain:"CursorFlock",code:1,userInfo:[NSLocalizedDescriptionKey:message])))
             return
         }

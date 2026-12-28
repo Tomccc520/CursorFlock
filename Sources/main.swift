@@ -9,13 +9,29 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
+/// 只接收 Finder 交付的本地 PSD，网页无法伪造路径或读取选中的文件名。
+private final class PlayerWebView: WKWebView {
+    var receivePSD: ((URL) -> Void)?
+    /// 其他格式仍交给原有浏览器文件导入逻辑。
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let url = (sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL])?.first,
+           url.pathExtension.lowercased()=="psd", let receivePSD {
+            evaluateJavaScript("document.getElementById('drop').hidden=true")
+            receivePSD(url)
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+}
+
 /// 本机外壳只读取用户选择的任务，不接管真实鼠标和键盘。
 final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     private var window: NSWindow!
     private var page: WKWebView!
     private var overlay: CanvasOverlay!
-    private let liveLaunch = CommandLine.arguments.contains("--ps-live")
-    private let startOverlay = CommandLine.arguments.contains("--ps-live") || CommandLine.arguments.contains("--overlay") || CommandLine.arguments.contains("--photoshop")
+    private let liveLaunch = CommandLine.arguments.contains("--ps-live") || CommandLine.arguments.contains("--ai-live")
+    private let teamLaunch = !CommandLine.arguments.contains("--precise")
+    private let startOverlay = CommandLine.arguments.contains("--ai-live") || CommandLine.arguments.contains("--ps-live") || CommandLine.arguments.contains("--overlay") || CommandLine.arguments.contains("--photoshop")
     private var psSession: PhotoshopSession?
     private var pending: URL?
     private var ready = false
@@ -32,6 +48,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        if CommandLine.arguments.contains("--player") {
+            config.userContentController.addUserScript(WKUserScript(source:"window.flockPlayerOnly=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
+        if !teamLaunch {
+            config.userContentController.addUserScript(WKUserScript(source:"window.flockPrecise=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        } else if CommandLine.arguments.contains("--collaboration") {
+            config.userContentController.addUserScript(WKUserScript(source:"window.flockCollaboration=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         // 本机只记忆显示偏好，不持久化网页数据和图片。
         if UserDefaults.standard.object(forKey: "adaptivePlayback") as? Bool == false {
             config.userContentController.addUserScript(WKUserScript(
@@ -43,7 +67,12 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 source: "window.flockPointerSize=\(size)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         config.userContentController.add(self, name: "flock")
-        page = WKWebView(frame: .zero, configuration: config)
+        let browser = PlayerWebView(frame: .zero, configuration: config)
+        browser.receivePSD = { [weak self] url in
+            guard let self, !self.overlay.active else { return }
+            self.open(url)
+        }
+        page = browser
         page.uiDelegate = self
         page.navigationDelegate = self
         page.underPageBackgroundColor = .clear
@@ -141,12 +170,15 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     }
 
     /// 弹出原生打开面板。
-    @objc private func openAny() {
+    @objc private func openAny() { pickFile(count:0) }
+
+    /// 使用用户选择的数量启动 PSD 协作展示，普通任务沿用原生文件选择器。
+    private func pickFile(count:Int) {
         overlay.finish()
         let panel=NSOpenPanel()
         panel.allowedContentTypes=(logTypes+Array(mime.keys)).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { [weak self] result in
-            if result == .OK, let url=panel.url { self?.open(url) }
+            if result == .OK, let url=panel.url { self?.open(url,count:count) }
         }
     }
 
@@ -165,6 +197,11 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             let attr=try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
             guard attr.isRegularFile==true, let bytes=attr.fileSize,bytes<=maxBytes else {report("请选择 32 MB 内的普通文件");return}
             let ext=url.pathExtension.lowercased()
+            if ext=="psd", showWindow, !CommandLine.arguments.contains("--player") {
+                stop()
+                photoshop(url.path,count:count>0 ? count : 48,team:true)
+                return
+            }
             if let type=mime[ext] {
                 let data=try Data(contentsOf:url)
                 call("return await window.Flock.openImage(data,name,runVision,count)",["count":count,"data":"data:image/\(type);base64,"+data.base64EncodedString(),"name":url.lastPathComponent,"runVision":runVision])
@@ -199,7 +236,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                let obj=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
                let type=obj["type"] as? String,["done","error"].contains(type) {
                 stop()
-                if liveLaunch { psSession = nil; NSApp.terminate(nil) }
+                if liveLaunch {
+                    psSession=nil
+                    // 成功完成后仅给透明层留出退场时间，错误和用户关闭立即生效。
+                    if type=="done" && teamLaunch && overlay.active {
+                        call("window.Flock.psFrame('','',0)",[:])
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.86) { NSApp.terminate(nil) }
+                    } else { NSApp.terminate(nil) }
+                }
             }
         } catch { report(error.localizedDescription) }
     }
@@ -237,7 +281,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         call("window.Flock.psWaiting(false)",[:])
     }
 
-    /// 只在 PS 位于前台时读取一帧。上次调用返回后才排下一次，避免在 PS 忙时堆积请求。
+    /// 仅在目标设计软件位于前台时读取一帧。上次调用返回后才排下一次，避免在 PS 忙时堆积请求。
     private func sample(_ session: PhotoshopSession, until deadline: Date) {
         guard psSession === session else { return }
         if !overlay.active && Date() > deadline {
@@ -245,7 +289,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             if !liveLaunch { call("notice('未找到前台的 PS 文档，跟随已取消')",[:]) }
             return
         }
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.adobe.Photoshop" {
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == session.bundleID &&
+            (!session.illustrator || overlay.followReady) {
             session.advance()
         } else {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in self?.sample(session, until:deadline) }
@@ -253,9 +298,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     }
 
     /// 只读会话绑定首个活动文档，切换文档期间清空指针，不向 PS 发送写操作。
-    private func watchPhotoshop(count: Int) {
+    private func watchPhotoshop(count: Int, illustrator: Bool = false, team: Bool = false) {
         guard psSession == nil, !overlay.active else { return }
-        let session = PhotoshopSession(path:"", count:count, following:true)
+        let session = PhotoshopSession(path:"", count:count, following:true, illustrator:illustrator, team:team)
         psSession = session
         let deadline = Date().addingTimeInterval(90)
         if !liveLaunch { call("window.Flock.psWaiting(true)",[:]) }
@@ -268,8 +313,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 if !self.liveLaunch { self.call("notice(message)",["message":error.localizedDescription]) }
                 return
             case .success(let frame):
-                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.adobe.Photoshop" {
-                    if let rect = frame.rect {
+                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == session.bundleID {
+                    if session.illustrator {
+                        self.call("window.Flock.psObserve(label,region,count,true)", ["label":frame.label,"region":frame.region,"count":session.count])
+                    } else if let rect = frame.rect {
                         self.overlay.alignPhotoshop(rect)
                         self.call("window.Flock.psObserve(label,region,count)", ["label":frame.label,"region":frame.region,"count":session.count])
                         if !self.overlay.active {
@@ -284,13 +331,19 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             }
             DispatchQueue.main.asyncAfter(deadline:.now()+0.55) { [weak self] in self?.sample(session, until:deadline) }
         }
+        if illustrator {
+            overlay.illustrator=true
+            overlay.following=true
+            call("window.Flock.psObserve('','',count)",["count":session.count])
+            overlay.begin()
+        }
         sample(session, until:deadline)
     }
 
     /// 使用当前 PS 文档或 AI 明确指定的文件，先生成独立画布，再按视图矩阵定位。
-    private func photoshop(_ path: String, count: Int) {
+    private func photoshop(_ path: String, count: Int, team: Bool = false) {
         guard psSession == nil, !overlay.active else { return }
-        let session = PhotoshopSession(path: path, count: count)
+        let session = PhotoshopSession(path: path, count: count, team:team)
         psSession = session
         session.receive = { [weak self, weak session] result in
             guard let self, let session, self.psSession === session else { return }
@@ -302,7 +355,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 NSApp.activate(ignoringOtherApps: true)
                 self.call("notice(message)", ["message":error.localizedDescription])
             case .success(let frame):
-                self.call("window.Flock.psFrame(label,region,count)", ["label":frame.label,"region":frame.region,"count":session.count])
+                self.call("window.Flock.psFrame(label,region,count,preview)", ["label":frame.label,"region":frame.region,"count":session.count,"preview":session.preview ?? ""])
                 if let rect = frame.rect { self.overlay.alignPhotoshop(rect) }
                 if !self.overlay.active {
                     self.overlay.photoshop = true
@@ -334,14 +387,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                       args[i+1].hasSuffix(".jsonl") else { NSApp.terminate(nil); return }
                 open(URL(fileURLWithPath:args[i+1]),showWindow:false)
                 let count = args.firstIndex(of:"--cursors").flatMap { $0+1<args.count ? Int(args[$0+1]) : nil }
-                if handle != nil { watchPhotoshop(count:count ?? 40) }
+                if handle != nil { watchPhotoshop(count:count ?? 48, illustrator:args.contains("--ai-live"), team:teamLaunch) }
                 return
             }
             if CommandLine.arguments.contains("--photoshop") {
                 let args = CommandLine.arguments
                 let count = args.firstIndex(of:"--cursors").flatMap { $0+1<args.count ? Int(args[$0+1]) : nil }
                 let path = args.firstIndex(of:"--record").flatMap { $0+1<args.count ? args[$0+1] : nil }
-                photoshop(path ?? "", count:count ?? 40)
+                photoshop(path ?? "", count:count ?? 48, team:teamLaunch)
                 return
             }
             if startOverlay { overlay.begin() }
@@ -370,14 +423,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             }
         case "projectLink":
             if let id = payload["id"] as? String { openProjectLink(id) }
-        case "psWatch": watchPhotoshop(count:Int(payload["count"] as? String ?? "") ?? 40)
+        case "psWatch","aiWatch": watchPhotoshop(count:Int(payload["count"] as? String ?? "") ?? 48, illustrator:action=="aiWatch", team:payload["team"] as? String == "1")
         case "psCancel": cancelWatch()
-        case "psStart": photoshop("", count:Int(payload["count"] as? String ?? "") ?? 40)
+        case "psStart": photoshop("", count:Int(payload["count"] as? String ?? "") ?? 48, team:payload["team"] as? String == "1")
         case "psNext": if let session = psSession, !session.following { advancePhotoshop(session) }
         case "restorePlayer": overlay.finish()
         case "quitPlayer": NSApp.terminate(nil)
         case "overlay": overlay.begin()
-        case "open": openAny()
+        case "open": pickFile(count:Int(payload["count"] as? String ?? "") ?? 0)
         case "stop": stop()
         case "copy":
             if let text=payload["text"] as? String {NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
@@ -402,6 +455,6 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
 let application=NSApplication.shared
 let desktop=Desktop()
 // 独立跟随进程不抢占 PS 的前台位置，也不创建额外的程序坞图标。
-application.setActivationPolicy(CommandLine.arguments.contains("--ps-live") ? .accessory : .regular)
+application.setActivationPolicy((CommandLine.arguments.contains("--ps-live") || CommandLine.arguments.contains("--ai-live")) ? .accessory : .regular)
 application.delegate=desktop
 application.run()

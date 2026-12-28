@@ -262,3 +262,9 @@ body.overlay main,body.overlay .workspace,body.overlay #stage{display:block;widt
 #quitPlayer{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:9px;color:#bdbcc9}
 #quitPlayer:hover,#quitPlayer:focus-visible{background:#b63747;color:#fff}
 @media(max-width:420px){.brand>span{font-size:16px}.actions{gap:2px}.actions .primary{gap:4px}}
+/* 角色式展示和精准跟随保持同一组数量、尺寸与性能设置。 */
+.cast{display:flex;gap:3px;background:#15161b;border:1px solid var(--line);border-radius:9px;padding:3px;margin:12px 0 8px}
+.cast button{height:29px;flex:1;font-size:12px;color:#acafbc;border-radius:6px;white-space:nowrap}
+.cast [aria-pressed=true]{background:#39344f;color:#e1d8ff;font-weight:600;box-shadow:inset 0 0 0 1px #b899ff35}
+.settings:has(#cooperate[aria-pressed=true]) #swatches{display:none}
+@media(max-height:790px){.cast{margin-block:6px}.cast button{height:25px}}

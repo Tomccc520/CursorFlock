@@ -16,14 +16,16 @@ namespace CursorFlock
     {
         readonly string path;
         string token="";
-        internal string Label="",Region="";
+        internal string Label="",Region="",Preview="";
         internal System.Drawing.Rectangle? Bounds;
         internal bool Done,Busy;
         internal readonly int Count;
-        internal readonly bool Following;
+        internal readonly bool Following, Illustrator, Team;
 
         /// 空路径表示使用 Photoshop 当前活动文档。
-        internal PhotoshopSession(string source,int count,bool following=false){
+        internal PhotoshopSession(string source,int count,bool following=false,bool illustrator=false,bool team=false){
+            Illustrator=illustrator;
+            Team=team;
             Following=following;
             if(following)token="watch:0";
             path=source;Count=Math.Max(1,Math.Min(64,count));
@@ -31,25 +33,46 @@ namespace CursorFlock
 
         /// 使用单独参数传递原件路径和文档标识，无须拼接脚本文本。
         string Execute(){
-            var type=Type.GetTypeFromProgID("Photoshop.Application");
-            if(type==null)throw new InvalidOperationException("未找到 Photoshop 桌面版或 COM 接口");
-            var script=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Photoshop.jsx"));
-            dynamic app=Following ? System.Runtime.InteropServices.Marshal.GetActiveObject("Photoshop.Application")
+            string name=Illustrator?"Illustrator":"Photoshop";
+            string prog=name+".Application";
+            var type=Type.GetTypeFromProgID(prog);
+            if(type==null)throw new InvalidOperationException("未找到 "+name+" 桌面版或 COM 接口");
+            var script=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".jsx"));
+            dynamic app=Following ? System.Runtime.InteropServices.Marshal.GetActiveObject(prog)
                                   : Activator.CreateInstance(type);
             try {
+                if(Illustrator)return Convert.ToString(app.DoJavaScript(script,new object[]{token}));
                 if(token=="")app.BringToFront();
-                return Convert.ToString(app.DoJavaScript(script,new object[]{path,token}));
+                return Convert.ToString(app.DoJavaScript(script,new object[]{path,token,Team?"team":"precise"}));
             } finally {System.Runtime.InteropServices.Marshal.ReleaseComObject((object)app);}
+        }
+
+        /// 只读取 PS 确认的本机已保存 PSD，失败则继续使用原生图层显示。
+        string PreviewData(string encoded){
+            try {
+                string file=Uri.UnescapeDataString(encoded);
+                if(!Regex.IsMatch(file,@"^[A-Za-z]:[\\/]")||!file.EndsWith(".psd",StringComparison.OrdinalIgnoreCase))return "";
+                var info=new FileInfo(file);
+                if(!String.IsNullOrEmpty(path)&&!String.Equals(info.FullName,Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase))return "";
+                if((info.Attributes&FileAttributes.ReparsePoint)!=0||info.Length>32*1024*1024||
+                   new DriveInfo(info.FullName.Substring(0,3)).DriveType==DriveType.Network)return "";
+                var data=File.ReadAllBytes(file);
+                if(data.Length<26||data[0]!=56||data[1]!=66||data[2]!=80||data[3]!=83)return "";
+                return Convert.ToBase64String(data);
+            }catch(Exception){return "";}
         }
 
         /// PS 确认复制后才传递下一个选框，最后一层完成后清空画布上的指针。
         internal async Task Advance(){
+            Preview="";
             string result=await Task.Run(Execute);
             if(Following&&result=="wait"){Label=Region="";Bounds=null;return;}
             if(!Following&&result=="done"){Done=true;Label=Region="";return;}
             var fields=result.Split('|');
-            if(fields.Length!=4||!Regex.IsMatch(fields[0],Following ? @"^[0-9]+$" : @"^[0-9]+(,[0-9]+){5}$"))
-                throw new InvalidOperationException(result.StartsWith("error|")?result.Substring(6):"Photoshop 没有返回图层信息");
+            bool first=Team&&!Following&&token==""&&fields.Length==5;
+            if((fields.Length!=4&&!first)||!Regex.IsMatch(fields[0],Following ? @"^[0-9]+$" : @"^[0-9]+(,[0-9]+){5,2564}$"))
+                throw new InvalidOperationException(result.StartsWith("error|")?result.Substring(6):"设计软件没有返回有效的定位信息");
+            if(first)Preview=await Task.Run(()=>PreviewData(fields[4]));
             var area=fields[3].Split(',');
             Bounds=null;
             if(area.Length==4&&int.TryParse(area[0],out int x)&&int.TryParse(area[1],out int y)

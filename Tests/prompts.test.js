@@ -24,7 +24,7 @@ test('三个场景都能直接发送，无需用户替换文件路径或参数',
     assert.ok(read('docs/AI接入.md').includes(text));
   }
   assert.match(prompts[0],/图层.*长图/);
-  assert.match(prompts[1],/海报.*成图/);
+  assert.match(prompts[1],/海报.*制作时不用展示.*成图.*Photoshop.*回放真实图层/);
   assert.match(prompts[2],/Photoshop.*悬浮/);
 });
 test('项目首页和 Codex 默认提示词对应播放器的快捷入口',()=>{

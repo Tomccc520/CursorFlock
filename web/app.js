@@ -44,17 +44,21 @@ $('quitPlayer').onclick=()=>{
   notice('播放已停止，可按 ⌘W 或 Ctrl+W 关闭此标签页');
 };
 let psLayer=null;
-$('psLink').hidden=$('psWatch').hidden=!native;
+$('psLink').hidden=$('psWatch').hidden=$('aiWatch').hidden=!native;
+/** 只读跟随 Illustrator 多个选中对象，不向宿主发送编辑命令。 */
+$('aiWatch').onclick=()=>{
+  native?.postMessage({action:'aiWatch',team:config.collaboration?'1':'0',count:String(config.count)});
+};
 /** 在本机 PS 切到前台后才读取位置，等待时允许用户取消。 */
 $('psWatch').onclick=()=>{
   const watching=$('psWatch').dataset.waiting==='yes';
-  native?.postMessage({action:watching?'psCancel':'psWatch',count:String(config.count)});
+  native?.postMessage({action:watching?'psCancel':'psWatch',team:config.collaboration?'1':'0',count:String(config.count)});
   if(!watching)notice('请切到 Photoshop 并选择要跟随的文档，仅读取活动图层位置');
 };
 /** 只从桌面端主动发起，网页没有传入脚本、文件路径或文档 ID 的权限。 */
 $('psLink').onclick=()=>{
   notice('正在连接 Photoshop，将在独立文档中展示当前原稿');
-  native?.postMessage({action:'psStart',count:String(config.count)});
+  native?.postMessage({action:'psStart',team:config.collaboration?'1':'0',count:String(config.count)});
 };
 $('overlay').hidden=!native;
 $('overlay').onclick=()=>native?.postMessage({action:'overlay'});
@@ -62,7 +66,7 @@ const screenPainter=new Painter($('screen'));
 const adaptive=new AdaptivePlayback(savedAdaptive());
 let urgentFrame=true;
 const sample=makePoster();
-const config={follow:true,count:Swarm.defaults,pointerSize:Swarm.defaultSize,labels:true,boxes:true,trails:true};
+const config={collaboration:false,follow:true,count:Swarm.defaults,pointerSize:Swarm.defaultSize,labels:true,boxes:true,trails:true};
 let source={img:sample,name:'Fresh Orange.png'};
 let mode='demo',playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,ms=0,duration=Swarm.duration;
 let log=Timeline.create(),lastTick=performance.now(),lastChange=lastTick,recordedImage,loadedURL,loadSerial=0;
@@ -269,7 +273,7 @@ function updateMode(){
   $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
-  $('import').title=demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
+  $('import').title=native?'PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
   if(!demo&&recordedImage&&current()?.image===loadedURL)fileInfo(recordedImage,'任务预览');
@@ -321,7 +325,7 @@ function sidebar(f){
   if(oldKey!==key){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
-    $('tag').lastElementChild.textContent=f?.psd?'PSD · 可见图层':isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    $('tag').lastElementChild.textContent=config.collaboration&&f?.type!=='error'?(f?.psd?'PSD · 协作回放':isDemo||f?.presentation?'协作展示 · 模拟':'协作展示 · 指针示意'):f?.psd?'PSD · 可见图层':isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
     if(f?.layerIndex!=null){
       layerHistory(f.layerIndex);
       if(f.type!=='error')$('tag').lastElementChild.textContent=replay?'图层记录 · 回放':f.terminal?'图层记录 · 完成':'图层记录 · 实时';
@@ -354,7 +358,7 @@ function desiredCount(frame){
 }
 /** 面板和预览解码由任务事件驱动，画布按屏幕刷新率绘制。 */
 function syncPanel(f){
-  const layers=mode==='demo'?effect==='layers':f?.effect==='layers'&&Timeline.canBuild(f);
+  const layers=mode==='demo'?effect==='layers':(config.collaboration||f?.effect==='layers')&&Timeline.canBuild(f);
   $('steps').hidden=layers;$('layerStack').hidden=!layers;
   sidebar(mode==='review'&&f?.presentation?{...showDemo(recordedImage,layers),effect:f.effect,presentation:true}:f);
   const img=mode==='demo'?source.img:f?.image?recordedImage:selectedImage&&!f?.standalone?source.img:null;
@@ -389,15 +393,19 @@ function tick(now){
   const started=performance.now();
   if(linked){
     if(psLayer.finished){
-      screenPainter.c.clearRect(0,0,screenPainter.w,screenPainter.h);
-      adaptive.rest();return;
+      const progress=config.collaboration?(now-psLayer.finishAt)/780:1;
+      if(Crew.leave(screenPainter,progress)){
+        adaptive.record(performance.now()-started);
+        raf=requestAnimationFrame(tick);
+      }else adaptive.rest();
+      return;
     }
-    const view=adaptive.settings({...config,count:psLayer.count},1);
+    const view=adaptive.settings({...config,count:psLayer.count,studio:config.collaboration&&!psLayer.illustrator,speed:Number($('speed').value)},1);
     if(psLayer.live){
       if(!psLayer.draw(screenPainter,now,view)){adaptive.rest();return;}
     }else psLayer.draw(screenPainter,now,view,()=>native.postMessage({action:'psNext'}));
     adaptive.record(performance.now()-started);
-    if(!raf&&!psLayer.sent)raf=requestAnimationFrame(tick);
+    if(!raf&&(!psLayer.sent||config.collaboration))raf=requestAnimationFrame(tick);
     return;
   }
   if(playing&&mode!=='live'){
@@ -420,7 +428,7 @@ function tick(now){
   const motionClock=liveMode?(f?.terminal?lastChange:now):ms;
   const buildNow=liveMode?(f?.previewAt??0)+Math.max(0,now-liveBuildAt):ms;
   const rebuild=demoMode?ms/duration:Timeline.buildTime(f,buildNow,liveMode?Infinity:duration,previewSpan(f,layoutFor(image)));
-  const layers=demoMode?effect==='layers':f?.effect==='layers'&&rebuild!=null;
+  const layers=demoMode?effect==='layers':(config.collaboration||f?.effect==='layers')&&rebuild!=null;
   if(playing&&screenPainter.panel.selected)screenPainter.panel.selected=null;
   const view=adaptive.settings(config,f?.agents.length||0);
   screenPainter.draw({image,rebuild,layers,frame:f,config:view,clock:motionClock,
@@ -461,7 +469,8 @@ function accept(lines,reset=false,fromDisk=false){
     Timeline.append(next,JSON.parse(line));
   }
   if(historical&&next.frames.length)next.started=Date.now()-next.frames.at(-1).t;
-  if(reset){log=next;reel={frames:[]};autoAgents=true;mode='live';setPlaying(false);updateMode();}
+  if(reset&&next.frames[0]?.collaboration!==undefined)setCrew(next.frames[0].collaboration,false);
+  if(reset){if(psLayer?.finished)psLayer=null;log=next;reel={frames:[]};autoAgents=true;mode='live';setPlaying(false);updateMode();}
   const f=log.frames.at(-1);
   if(reset||previous?.previewIndex!==f?.previewIndex)liveBuildAt=performance.now();
   if(lines.trim()&&f){
@@ -471,6 +480,9 @@ function accept(lines,reset=false,fromDisk=false){
   }
   if(mode!=='live')return;
 
+  if(f?.terminal&&!reset&&screenPainter.overlay==='pointers'&&config.collaboration&&screenPainter.lastCrew?.length){
+    window.Flock.psFrame('','',config.count);
+  }
   lastChange=performance.now();$('onboard').hidden=!!f;$('save').disabled=$('review').disabled=!f;
   $('summary').textContent=f?log.frames.length+' 条记录 · '+(f.terminal?(f.type==='done'?'已完成':'失败'):'跟随中'):'已连接，等待首条事件';
   // 高频工作位置合并到下一次绘制，开始、终态和新图片仍立即刷新。
@@ -537,22 +549,31 @@ window.Flock={
   psWaiting(active){
     $('psWatch').dataset.waiting=active?'yes':'no';
     $('psWatch').textContent=active?'取消跟随':'PS 跟随';
-    $('psLink').disabled=active;
+    $('psLink').disabled=$('aiWatch').disabled=active;
     $('overlay').disabled=active;
   },
   /** 跟随帧只绘制透明指针，与修改演示副本的回放回调分离。 */
-  psObserve(label,region,count){
+  psObserve(label,region,count,illustrator=false){
     if(!psLayer?.live)psLayer=new PhotoshopFollow(count);
+    psLayer.illustrator=illustrator;
+    psLayer.collaboration=config.collaboration;
     if(psLayer.observe(label,region,performance.now()))invalidate();
   },
   /** 收到 PS 的确认才更换选框。完成后清空所有虚拟指针，保留 PS 原生画布。 */
-  psFrame(label,region,count){
-    psLayer=region?new PhotoshopPass(label,region,count,psLayer):{finished:true};
+  psFrame(label,region,count,preview=''){
+    if(region&&!psLayer)setCrew(region.split(';')[1]?.includes(',')===true,false);
+    let assets=psLayer?.assets;
+    if(region&&preview){
+      // 演示原件最多解码 2400 万个图层像素，复杂文件只显示指针，由 PS 显示最终图层。
+      try{const source=PsdLayers.fromURL(preview,24000000);assets=source.approximate?null:source.elements;}
+      catch{assets=null;}
+    }
+    psLayer=region?new PhotoshopPass(label,region,count,psLayer,assets):{finished:true,finishAt:performance.now()};
     invalidate();
   },
   /** 复用实时任务和回放。只在进入演示时从头播放，退出后恢复原有布局。 */
   overlay(style){
-    if(!style){psLayer=null;window.Flock.psWaiting(false);}
+    if(!style){psLayer=null;screenPainter.lastCrew=null;window.Flock.psWaiting(false);}
     screenPainter.overlay=style;
     document.body.classList.toggle('overlay',!!style);
     document.body.classList.toggle('pointers',style==='pointers');
@@ -633,9 +654,11 @@ $('screen').addEventListener('click',event=>{
   if(column.image.psd){
     const center=n*spec.step+spec.visible/2;
     const nearest=column.layerJobs().reduce((best,job)=>Math.abs(job.box[1]+job.box[3]/2-center)<Math.abs(best.box[1]+best.box[3]/2-center)?job:best);
-    seekTo(duration*(nearest.end+.00001)/spec.count);return;
+    const fraction=(nearest.end+.00001)/spec.count;
+    seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));return;
   }
-  seekTo(duration*(n+.54)/spec.count);
+  const fraction=(n+.54)/spec.count;
+  seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));
 });
 /** 触控板上下滚动可快速细看长图，松手后由用户决定何时继续。 */
 $('screen').addEventListener('wheel',event=>{
@@ -714,13 +737,33 @@ $('example').textContent=[
   {type:'done',message:'已导出',t:4100}
 ].map(e=>JSON.stringify(e)).join('\n');
 $('copy').onclick=()=>copyGuideText($('copy'),$('example'),'\n');
-$('import').onclick=()=>$('imagefile').click();
+/** 桌面版通过原生选择器把 PSD 直接交给 PS，浏览器和按住 Shift 的本地预览保留原入口。 */
+$('import').onclick=e=>{
+  if(native&&!e.shiftKey)native.postMessage({action:'open',count:String(config.count)});
+  else $('imagefile').click();
+};
 for(const key of ['imagefile','logfile'])$(key).onchange=e=>{handleFile(e.target.files[0]);e.target.value='';};
 $('choose').onclick=$('attach').onclick=choose;
 $('record').onclick=()=>{$('help').close();choose();};
 $('newtask').onclick=newTask;$('vision').onclick=analyze;$('save').onclick=save;$('review').onclick=()=>review();
 $('pace').onchange=changePace;
-$('effect').onchange=()=>{chosenEffect=effect=$('effect').value;demo();};
+$('effect').onchange=()=>{
+  chosenEffect=effect=$('effect').value;
+  if(effect==='rebuild')setCrew(false,false);
+  demo();
+};
+/** 单独选择展示方式，任务记录和设计文件保持不变。 */
+function setCrew(enabled,restart=true){
+  config.collaboration=!!enabled;
+  $('accurate').setAttribute('aria-pressed',String(!enabled));
+  $('cooperate').setAttribute('aria-pressed',String(!!enabled));
+  oldKey='';
+  if(enabled&&mode==='demo'&&restart){
+    effect=chosenEffect='layers';$('effect').value=effect;setFollow(true);demo();
+  }else invalidate();
+}
+$('cooperate').onclick=()=>setCrew(true);
+$('accurate').onclick=()=>setCrew(false);
 $('expand').onclick=focusMode;$('bg').onclick=()=>{$('stage').classList.toggle('light');invalidate();};
 $('play').onclick=()=>{if(ms>=duration)seekTo(0);setPlaying(!playing);};
 $('restart').onclick=()=>{seekTo(0);setPlaying(true);};
@@ -763,17 +806,22 @@ setInterval(()=>{
   if(!document.hidden&&mode==='live'&&log.frames.length&&!log.frames.at(-1).terminal)showTiming();
 },1000);
 screenPainter.resize();updateMode();setPlaying(playing);
+if(window.flockCollaboration)setCrew(true,false);
+else if(native&&!window.flockPrecise&&!window.flockPlayerOnly)setCrew(true,false);
+if(native&&config.collaboration){demoCount=Crew.defaultCount;updateCount(demoCount);}
 // Windows 只接收宿主分发的结构化消息，文件内容始终按数据处理。
 win?.addEventListener('message',event=>{
   const m=event.data;
   switch(m.action){
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
+    case 'finishCrew':window.Flock.psFrame('','',0);break;
+    case 'endDrop':$('drop').hidden=true;break;
     case 'image':window.Flock.openImage(m.data,m.name,false,m.count);break;
     case 'fail':window.Flock.fail(m.message);break;
     case 'demo':$('longSample').click();break;
     case 'psWaiting':window.Flock.psWaiting(m.active);break;
-    case 'psObserve':window.Flock.psObserve(m.label,m.region,m.count);break;
-    case 'psFrame':window.Flock.psFrame(m.label,m.region,m.count);break;
+    case 'psObserve':window.Flock.psObserve(m.label,m.region,m.count,m.illustrator);break;
+    case 'psFrame':window.Flock.psFrame(m.label,m.region,m.count,m.preview);break;
     case 'restore': window.Flock.overlay('');break;
   }
 });

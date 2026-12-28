@@ -17,7 +17,10 @@ class Painter {
     this.paper=new Rebuild(document.getElementById('paper'));this.sprites=new Map();this.column=new ScrollRenderer(this);this.panel=new LayerPanel();}
   /** 按容器尺寸自适应图片比例。 */
   resize(){
-    const r=this.canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2);
+    const r=this.canvas.getBoundingClientRect();
+    // 透明工作区只画指针，限制高分屏每帧清空与合成的像素，坐标仍是屏幕逻辑点。
+    const ceiling=this.overlay==='pointers'?Math.max(1,Math.sqrt(3500000/Math.max(1,r.width*r.height))):2;
+    const scale=Math.min(devicePixelRatio||1,2,ceiling);
     if(this.w===r.width&&this.h===r.height&&this.ratio===scale)return;
     this.w=r.width;this.h=r.height;this.ratio=scale;this.sprites.clear();
     this.canvas.width=Math.round(r.width*scale);this.canvas.height=Math.round(r.height*scale);
@@ -179,7 +182,7 @@ class Painter {
     const floating=!!this.overlay,pointers=this.overlay==='pointers';
     // 真实定位按用户框出的可见画布投影，不假设目标软件已经按播放器节奏滚动。
     const direct=pointers&&rebuild==null;
-    if(direct&&(!frame.agents.length||frame.terminal)){this.hits=[];return;}
+    if(direct&&((!frame.agents.length&&!view.previews?.length)||frame.terminal)){this.hits=[];this.lastCrew=null;return;}
     const pad=floating?0:focus?15:W<540?48:56;
     const scale=image?Math.max(.00001,Math.min((W-2*(floating?0:focus?16:36))/image.width,(H-pad*2)/image.height)):1;
     let w=image?image.width*scale:W*.70,h=image?image.height*scale:H*.65;
@@ -234,6 +237,27 @@ class Painter {
     if(active){this.rebuild(rebuild,config,k);return;}
     const fallback=!frame.agents.length;
     // 真实框选按实际目标绘制，只有无框的普通鼠标特效按用户设置补齐。
+    if(config.studio&&view.previews?.length){
+      const [x,y,w,h]=view.projection;
+      c.save();c.beginPath();c.rect(x*W,y*H,w*W,h*H);c.clip();
+      Crew.placeLayers(this,view.previews);
+      c.restore();
+    }
+    if(config.collaboration&&frame.agents.length&&!frame.terminal){
+      // 真实坐标只负责绘制。将选区从图像归一化坐标转换一次，不改动上报事件。
+      const actors=frame.agents.map((a,i)=>{
+        const box=a.box&&[l+a.box[0]*w,t+a.box[1]*h,a.box[2]*w,a.box[3]*h];
+        const area=a.target?[l+a.target[0]*w,t+a.target[1]*h,a.target[2]*w,a.target[3]*h]:box;
+        const previous=a.previous?[l+a.previous[0]*w,t+a.previous[1]*h]:null;
+        // 只读跟随显示当前屏幕的选区宽高，不冒充原稿的文档像素。
+        const dimensions=area&&a.target?[area[2],area[3]]:null;
+        return {id:a.slot??i,label:a.label,x:l+a.x*w,y:t+a.y*h,area,box,
+          f:a.phase??1,active:true,working:a.working,previous,dimensions,unit:'px'};
+      });
+      Crew.paint(this,actors,config,clock,k);
+      if(crop){c.restore();this.column.navigator(crop.top,Math.round(crop.top/story.step));}
+      return;
+    }
     const anchored=view.drag!=null||frame.agents.some(a=>a.box);
     const count=anchored?Math.min(frame.agents.length,config.visible??config.count):config.visible??config.count;
     const size=this.pointerScale(config,k)*clamp(1.14-Math.sqrt(count)*.061,.56,1);

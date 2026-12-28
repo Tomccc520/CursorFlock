@@ -60,11 +60,15 @@ EFFECT={"type":"string","enum":["track","rebuild","layers"],
         "description":"layers 框选元素并逐个显示模拟图层。track 跟随实际定位。rebuild 在每张新预览到达时从空白重建，真实 agents 优先。无图时仅展示状态。"}
 OVERLAY={"type":"boolean","default":False,
          "description":"用户明确希望在 PS、Illustrator 等软件上悬浮展示时启用。Windows 和 Mac 端由用户框选范围，不操作目标软件。"}
+COLLABORATION={"type":"boolean",
+    "description":"协作展示。按真实目标分配带角色标牌的主鼠标，额外小箭头是分散的视觉辅助，不代表多个 AI。PS 回放、PS 与 Illustrator 跟随默认开启，默认 48，想精准跟随传 false。"}
 TOOLS = [
     tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。在 PS 桌面版边制作边展示时，先激活目标文档，传 photoshop_live=true。仅读取当前层位置，不用截图或坐标，结束必须 flock_finish。其他制作工具可用 track 上报预览。要群鼠重建时选 effect=rebuild 和 cursor_count，后续仅上报真实节点。已有成图单独演示用 flock_rebuild。",
          ["title", "steps"], title={"type": "string", "minLength": 1, "maxLength": 50},
          steps={"type": "array", "minItems": 1, "maxItems": 24, "items": {"type": "string", "minLength": 1, "maxLength": 24}},
          effect=EFFECT, cursor_count=COUNT,
+         collaboration=COLLABORATION,
+         illustrator_live={"type":"boolean","default":False,"description":"在前台 Illustrator 只读跟随选中对象，请用户框选一次包括灰色区域的完整绘图区。结束时调用 flock_finish。"},
          photoshop_live={"type":"boolean","default":False,"description":"在前台 PS 中只读跟随首个活动文档。仅在用户要求展示时启用，不能与普通悬浮、图片重建或静默记录混用。"},
          overlay=OVERLAY, open_player={"type": "boolean", "default": True, "description":"关闭后只记日志，不打开窗口"}, **VISUAL),
     tool("flock_update", "穿插上报真实里程碑，立即返回。没有实测进度就省略 progress。无需等待动画。",
@@ -78,10 +82,11 @@ TOOLS = [
          task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, effect=EFFECT, cursor_count=COUNT, **VISUAL),
     tool("flock_status", "以已知 task_id 查看记录的阶段与终态，供中断后继续。不会查询生成服务。", ["task_id"], task_id=TASK_ID),
     tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID, overlay=OVERLAY),
-    tool("flock_rebuild", "用户要求在 Photoshop 里展示 PSD 时传 photoshop=true 和 .psd 原件，在 PS 新文档中实际逐层复制，原件不保存。普通 PSD 逐层演示必须传本机 .psd 原件，自动按可见层堆叠顺序播放，不生成记录，返回打开请求。普通成图用 rebuild 分块或 layers 模拟选区，返回回放路径。PS 悬浮加 overlay=true。",
+    tool("flock_rebuild", "已有分层 PSD 直接传本机 .psd 原件，默认在 Photoshop 独立副本中多鼠标自上而下分批展示，不保存原稿。只有明确要求播放器内部演示时传 photoshop=false。普通成图用 rebuild 分块或 layers 模拟选区。",
          ["image_path"], image_path={**VISUAL["image_path"],"description":"经授权的本机绝对路径。RGB 8 位 PSD 最多 32 MB，仅本机打开。PNG、JPEG、WebP 最多 8 MB，写入回放。"}, cursor_count=COUNT,
          effect={**EFFECT,"enum":["rebuild","layers"],"description":"rebuild 逐块重建。layers 在原图框选并生成模拟图层列表，长图会边滚动边框选。"},
-         photoshop={"type":"boolean","default":False,"description":"仅在明确要求 PS 内展示分层 PSD 时启用。自动启动 Photoshop 并新建演示文档，多组指针按画布位置自动对齐。"},
+         collaboration=COLLABORATION,
+         photoshop={"type":"boolean","description":"分层 PSD 默认在 PS 里回放，false 改为播放器内回放。普通图片不支持 true。"},
          overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 仅校验文件头"})
 ]
 SCHEMAS = {item["name"]:item["inputSchema"] for item in TOOLS}
@@ -181,7 +186,7 @@ def visuals(args):
                 if not w or not h or x+w>1.00001 or y+h>1.00001:
                     raise ValueError("选区超出画面")
         data["agents"]=agents
-    for key in ("cursor_count","effect","focus_y"):
+    for key in ("cursor_count","effect","focus_y","collaboration"):
         if key in args:
             data[key]=args[key]
     if "layer_name" in args:
@@ -215,7 +220,7 @@ def latest(fp):
     return json.loads(line.decode("utf-8"))
 
 
-def launch(path, overlay=False, cursors=None, photoshop=False, live=False):
+def launch(path, overlay=False, cursors=None, photoshop=False, live=False, illustrator=False, collaboration=False):
     """通过 Launch Services 投递文件，不等任务或播放器结束。"""
     if sys.platform not in ("darwin","win32") or os.environ.get("CURSORFLOCK_NO_OPEN")=="1":
         return "record_only"
@@ -235,12 +240,18 @@ def launch(path, overlay=False, cursors=None, photoshop=False, live=False):
             command=[str(app)]+(["--overlay"] if overlay else [])+["--record",str(path)]
         if live:
             command=([str(app)] if WINDOWS else ["/usr/bin/open","-g","-n",str(app),"--args"])
-            command+=["--ps-live","--record",str(path),"--cursors",str(cursors)]
+            command+=["--ai-live" if illustrator else "--ps-live","--record",str(path),"--cursors",str(cursors)]
         elif cursors is not None:
             # PSD 只向本机播放器传文件路径，不复制原稿、隐藏图层或元数据到记录。
             option=["--photoshop"] if photoshop else ["--overlay"] if overlay else []
             command=([str(app)] if WINDOWS else ["/usr/bin/open","-n",str(app),"--args"])
             command+=option+["--record",str(path),"--cursors",str(cursors)]
+        if collaboration and (live or cursors is not None):
+            command.append("--collaboration")
+        elif photoshop or live:
+            command.append("--precise")
+        if cursors is not None and not (live or photoshop):
+            command.append("--player")
         subprocess.Popen(command,start_new_session=not WINDOWS,
                          stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "open_requested"
@@ -263,9 +274,12 @@ def present_psd(args):
     pixels=int.from_bytes(header[14:18],"big")*int.from_bytes(header[18:22],"big")
     if not 0<pixels<=64000000:
         raise ValueError("PSD 画布尺寸无效或超过 6400 万像素")
-    photoshop=args.get("photoshop",False)
-    count=args.get("cursor_count",4 if photoshop else 24)
-    status=launch(path,args.get("overlay",False),count,photoshop) if args.get("open_player",True) else "not_opened"
+    photoshop=args.get("photoshop",not args.get("overlay",False))
+    if photoshop and args.get("overlay"):
+        raise ValueError("PS 回放已包含悬浮层，请勿同时指定普通悬浮")
+    team=args.get("collaboration",photoshop)
+    count=args.get("cursor_count",48 if team else (4 if photoshop else 24))
+    status=launch(path,args.get("overlay",False),count,photoshop,collaboration=team) if args.get("open_player",True) else "not_opened"
     return {"source":str(path),"presentation":True,"effect":"photoshop" if photoshop else "psd_layers","cursor_count":count,
             "player":"not_opened" if status=="record_only" else status,"validation":"header_only"}
 
@@ -281,12 +295,20 @@ def invoke(name,args):
         return present_psd(args)
     if args.get("photoshop"):
         raise ValueError("PS 联动需要真实 .psd 原件，合成图片只能用于普通演示")
+    team=args.get("collaboration",args.get("photoshop_live",False) or args.get("illustrator_live",False))
+    if team:
+        args={**args,"collaboration":True,"cursor_count":args.get("cursor_count",48)}
+    if presentation and team:
+        args={**args,"effect":"layers"}
     if presentation:
         args={**args,"title":"群鼠重建","steps":["展示原图"],"effect":args.get("effect","rebuild"),"cursor_count":args.get("cursor_count",24)}
-    live=args.get("photoshop_live",False)
+    illustrator=args.get("illustrator_live",False)
+    if illustrator and args.get("photoshop_live"):
+        raise ValueError("同一任务只能跟随一个设计软件")
+    live=illustrator or args.get("photoshop_live",False)
     if live:
         if args.get("overlay") or not args.get("open_player",True) or args.get("effect","track")!="track":
-            raise ValueError("PS 实时跟随须打开桌面版，不能与普通悬浮或重建模式混用")
+            raise ValueError("实时跟随须打开桌面版，不能与普通悬浮或重建模式混用")
         args={**args,"effect":"track","cursor_count":args.get("cursor_count",4)}
     task=uuid4().hex if start else args["task_id"]
     visual=visuals(args)
@@ -357,7 +379,8 @@ def invoke(name,args):
     if name in ("flock_start","flock_open","flock_finish","flock_status","flock_rebuild"):
         result["record"]=str(path)
     if live:
-        result.update(photoshop_live=True,player=launch(path,cursors=args["cursor_count"],live=True))
+        result["illustrator_live" if illustrator else "photoshop_live"]=True
+        result["player"]=launch(path,cursors=args["cursor_count"],live=True,illustrator=illustrator,collaboration=team)
     elif name=="flock_open" or (start and args.get("open_player",True)):
         result["player"]=launch(path,args.get("overlay",False))
     return result
@@ -381,7 +404,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.3.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.4.0"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

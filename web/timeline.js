@@ -75,7 +75,7 @@ const Timeline = (() => {
     const terminal = type==='done' || type==='error';
     // 只保存前一条图层事件的下标，避免长任务重复复制整个图层列表。
     const layerIndex=layerName?log.frames.length:prev?.layerIndex;
-    const frame = {id, layerName, layerIndex, previousLayer:prev?.layerIndex, type, t, terminal, effect, cursorCount, focusY, previewAt, previewIndex, presentation, highlight:!!layerName||event.highlight===true, preview:event.image!=null,
+    const frame = {id, collaboration:prev?prev.collaboration:typeof event.collaboration==="boolean"?event.collaboration:undefined, layerName, layerIndex, previousLayer:prev?.layerIndex, type, t, terminal, effect, cursorCount, focusY, previewAt, previewIndex, presentation, highlight:!!layerName||event.highlight===true, preview:event.image!=null,
       steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};

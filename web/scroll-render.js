@@ -222,15 +222,23 @@ class ScrollRenderer {
     for(let i=first;i<end;i++){
       const job=jobs[i];
       // PSD 在松开鼠标的同一帧整层出现，画布、小地图、图层列表共用结束边界。
-      if(q<=job.start||job.psd&&q<job.end)break;
+      if(q<=job.start||job.psd&&q<job.end&&!view.crew)break;
       if(hidden.has(job.id))continue;
       const [l,t,bw,bh]=LayerPass.rect(job,view,top);
       if(t>=y+h||t+bh<=y)continue;
-      const f=LayerPass.reveal(job,q);
+      const role=view.crew&&q<job.end?Crew.role(job.label,job.id):null;
+      const f=role?Crew.reveal(job,q,role):LayerPass.reveal(job,q);
       c.save();
       if(job.psd)c.globalAlpha*=job.alpha;
       if(f<1){
-        c.beginPath();c.rect(l,t,bw*f,bh*f);c.clip();
+        // 协作回放只画临时的放置预览。原稿像素和图层提交时间保持不变。
+        if(role&&job.sprite&&role!=='文字'&&role!=='配色'){
+          c.globalAlpha*=f;
+          const box=Crew.pixelPose(role,[l,t,bw,bh],f,view.right,view.bottom).box;
+          c.translate(box[0],box[1]);c.scale(box[2]/bw,box[3]/bh);c.translate(-l,-t);
+        }else{
+          c.beginPath();c.rect(l,t,bw*f,role==='文字'?bh:bh*f);c.clip();
+        }
       }
       if(job.sprite)c.drawImage(job.sprite,l,t,bw,bh);
       else{
@@ -265,7 +273,9 @@ class ScrollRenderer {
   }
   /** 画面向下滚动时，上一屏的操作继续收尾，新一组同时在下方建选区。 */
   layers(progress,config,k,light,overview){
-    const spec=this.spec,f=ScrollStory.frame(spec,progress),q=progress*spec.count;
+    const teamwork=config.collaboration&&!overview;
+    const time=teamwork?Crew.timeline(progress):progress;
+    const spec=this.spec,f=ScrollStory.frame(spec,time),q=time*spec.count;
     const jobs=this.layerJobs(),done=LayerPass.completed(jobs,q),panel=this.p.panel;
     panel.update(this.image,jobs,done,spec.count);
     const p=this.p,c=p.c,top=this.image.psd?LayerPass.camera(jobs,q,spec):f.top;
@@ -274,6 +284,21 @@ class ScrollRenderer {
     }
     if(overview){
       this.compose(c,overview,0,jobs,q,panel.hidden,light);return;
+    }
+    if(teamwork){
+      const clock=progress*(this.image.duration||spec.duration);
+      const view=p.overlay==='pointers'?{x:this.x,y:this.y-top*this.h/spec.visible,w:this.w,h:this.h/spec.visible,spec:{visible:1}}:
+        Crew.camera(this,progress,q,jobs,done,top);
+      Object.assign(view,{crew:true,right:p.w,bottom:p.h});
+      if(p.overlay!=='pointers')this.compose(c,view,0,jobs,q,panel.hidden,light);
+      // 分层预览、画布镜头与导航共享同一条时间轴。
+      if(this.nav?.wide&&!p.overlay)this.thumbnail(jobs,done,q,light);
+      if(panel.selected&&config.boxes)p.selection(LayerPass.rect(panel.selected,view,0),tones[0],clock);
+      const agents=Crew.targets(jobs,q,view,panel.hidden,this.image,12,clock);
+      const exit=Crew.ease((progress-.883)/.07);
+      if(exit<1)Crew.paint(p,agents,config,clock,k,Crew.ease(progress/.03)*(1-exit),exit);
+      if(spec.count>1&&progress<.90)this.navigator(top,f.index);
+      return;
     }
     if(p.overlay!=='pointers')this.compose(c,this,top,jobs,q,panel.hidden,light);
     if(this.nav?.wide&&!p.overlay)this.thumbnail(jobs,done,q,light);

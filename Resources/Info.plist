@@ -7,12 +7,12 @@
   <key>CFBundleIdentifier</key><string>com.fsuied.cursorflock</string>
   <key>CFBundleExecutable</key><string>CursorFlock</string>
   <key>CFBundleIconFile</key><string>Flock.icns</string>
-  <key>CFBundleVersion</key><string>3</string>
-  <key>CFBundleShortVersionString</key><string>0.3.0</string>
+  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>0.4.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>NSAppleEventsUsageDescription</key><string>PS 跟随仅读取活动图层、视图和变化标识。仅当选择 PS 回放时，在独立演示文档中复制原稿图层。</string>
+  <key>NSAppleEventsUsageDescription</key><string>Photoshop 和 Illustrator 跟随仅读取当前图层或所选对象、视图和变化标识。仅当选择 PS 回放时，在独立演示文档中复制原稿图层。</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>© 2026 Tomda · UIED技术团队</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
