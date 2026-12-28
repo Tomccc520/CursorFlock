@@ -88,6 +88,9 @@ TOOLS = [
          collaboration=COLLABORATION,
          photoshop={"type":"boolean","description":"分层 PSD 默认在 PS 里回放，false 改为播放器内回放。普通图片不支持 true。"},
          overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 与 AI 仅校验文件头"}),
+    tool("flock_cad", "只读二维文本 DXF。桌面播放器按可见图层绘制 30 秒。不会操作 CAD 或把 DWG 转换成 DXF。",
+         ["dxf_path"],dxf_path={"type":"string","minLength":1,"maxLength":2048,"description":"已授权的本机 UTF-8 文本 DXF 绝对路径"},
+         cursor_count=COUNT,open_player={"type":"boolean","default":True,"description":"关闭时仅检查文本格式和实体段标记"}),
     tool("flock_blender", "制作完成后在独立 Blender 进程里追加 .blend 第一场景，按可见对象装配回放，不保存、不录屏。仅处理已获授权的可信本地文件。",
          ["blend_path"],blend_path={"type":"string","minLength":1,"maxLength":2048,"description":"可信本机 .blend 文件绝对路径"},
          duration={"type":"integer","minimum":15,"maximum":60,"enum":[15,30,60],"default":30,"description":"15、30 或 60 秒"},
@@ -311,6 +314,25 @@ def present_psd(args):
             "player":"not_opened" if status=="record_only" else status,"validation":"header_only"}
 
 
+def present_cad(args):
+    """检查二维图纸的基本格式，具体几何由播放器解码。"""
+    path=Path(args["dxf_path"])
+    if not path.is_absolute() or path.suffix.lower()!=".dxf":
+        raise ValueError("请传入本机文本 DXF 的绝对路径")
+    limit=8*1024*1024
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        info=os.fstat(fp.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=limit:
+            raise ValueError("请选择 8 MB 内的文本 DXF")
+        raw=fp.read(limit+1)
+    if len(raw)>limit or b"\x00" in raw or not re.search(r"(?m)^[ \t]*2[ \t]*\r?\n[ \t]*ENTITIES[ \t]*\r?$",raw.decode("utf-8-sig")):
+        raise ValueError("请选择含 ENTITIES 段的 UTF-8 文本 DXF")
+    count=args.get("cursor_count",34)
+    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
+    return dict(effect="cad_layers",duration=30,cursor_count=count,validation="section_only",
+                player="not_opened" if status=="record_only" else status)
+
+
 def find_blender():
     """优先使用本机配置的绝对路径，默认从标准安装位置查找 Blender。"""
     custom=os.environ.get("CURSORFLOCK_BLENDER")
@@ -407,6 +429,8 @@ def invoke(name,args):
     if name not in SCHEMAS:
         raise ValueError("未知的 CursorFlock 工具")
     validate(args,SCHEMAS[name])
+    if name=="flock_cad":
+        return present_cad(args)
     if name=="flock_blender":
         return present_blender(args)
     if name=="flock_cut":

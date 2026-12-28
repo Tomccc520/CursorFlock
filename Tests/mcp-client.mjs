@@ -30,8 +30,11 @@ async function invoke(client,name,args,fail=false){
 }
 const a=await connect(), b=await connect();
 try {
-  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild','flock_blender','flock_cut']);
+  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild','flock_cad','flock_blender','flock_cut']);
   await a.ping();
+  const cad=await invoke(a,'flock_cad',{dxf_path:resolve('examples/camera.dxf')});
+  assert.deepEqual([cad.effect,cad.duration,cad.player],['cad_layers',30,'not_opened']);
+  await invoke(a,'flock_cad',{dxf_path:resolve('drawing.dwg')},true);
   const blend_path=resolve(workspace,'sample.blend');
   await writeFile(blend_path,'BLENDER-v410');
   const scene=await invoke(a,'flock_blender',{blend_path});

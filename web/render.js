@@ -198,6 +198,10 @@ class Painter {
     const k=clamp(Math.min(W/610,H/510),.75,1.16),active=image&&rebuild!=null;
     this.hits=[[0,0,128,56],[W-105,0,105,56],[0,H-38,200,38]];
     const light=this.canvas.parentElement.classList.contains('light');
+    if(image?.dxf&&active){
+      this.column.reset();this.paper.prepare(null);
+      Dxf.paint(this,image,rebuild,config,k,clock);return;
+    }
     const layout=ScrollStory.layout(image),story=(floating||config.follow)&&!direct?layout:null;
     if(view.layers&&active){
       this.paper.prepare(null);

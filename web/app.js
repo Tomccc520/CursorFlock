@@ -86,6 +86,7 @@ let effect='rebuild',longSample,priorSource,chosenEffect;
 let lastScrollImage=null,story=null;
 /** 图片尺寸确定后复用分屏路径，以图像比例控制时长。 */
 function layoutFor(img){
+  if(img?.dxf)return null;
   if(lastScrollImage!==img){lastScrollImage=img;story=ScrollStory.layout(img);}
   return story;
 }
@@ -106,6 +107,10 @@ function adjustReview(){
 /** 根据用户选择显示长图演示或普通海报步骤。 */
 function showDemo(img,layers=effect==='layers'){
   const layout=layoutFor(img);
+  if(img?.dxf){
+    const message=img.jobs.length+' 层 · '+img.entities+' 个实体'+(img.skipped?' · 跳过 '+img.skipped+' 个不支持的实体':' · 按图层绘制');
+    return {...Timeline.demo(20000*ms/duration),title:'CAD 图层',dxf:true,message};
+  }
   if(img?.psd){
     const message=img.approximate?'部分蒙版、剪贴或调整层已跳过，复杂效果为近似显示':'按可见图层从底到顶展示 · 点击图层可定位';
     return {...Timeline.demo(20000*ms/duration),title:'PSD 图层',psd:true,message};
@@ -276,14 +281,14 @@ function updateMode(){
   if(mode!=='review')snapshot={frames:[]};
   showTiming();
   $('save').disabled=!log.frames.length;$('review').disabled=!log.frames.length;
-  $('vision').hidden=!mac||!!source.img.psd;$('end').textContent=stamp(duration);
+  $('vision').hidden=!mac||hasLayers(source.img);$('end').textContent=stamp(duration);
   $('summary').textContent=idle?'等待开始事件':log.frames.length+' 条记录';
-  $('privacy').textContent=demo&&source.img.psd?'图层顺序演示 · 原件未修改':current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
-  $('effect').hidden=!demo||!!source.img.psd;$('longSample').hidden=!demo;
+  $('privacy').textContent=demo&&hasLayers(source.img)?'图层顺序演示 · 原件未修改':current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
+  $('effect').hidden=!demo||hasLayers(source.img);$('longSample').hidden=!demo;
   $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
-  $('import').title=native?'AI 文件在 Illustrator 自动回放。PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
+  $('import').title=native?'DXF 按二维图层回放。AI 文件在 Illustrator 自动回放。PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 DXF、PSD 或图片':'导入 DXF、PSD 或图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
   if(!demo&&recordedImage&&current()?.image===loadedURL)fileInfo(recordedImage,'任务预览');
@@ -336,6 +341,7 @@ function sidebar(f){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
     $('tag').lastElementChild.textContent=config.collaboration&&f?.type!=='error'?(f?.psd?'PSD · 协作回放':isDemo||f?.presentation?'协作展示 · 模拟':'协作展示 · 指针示意'):f?.psd?'PSD · 可见图层':isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    if(f?.dxf)$('tag').lastElementChild.textContent='DXF · 分层回放';
     if(f?.layerIndex!=null){
       layerHistory(f.layerIndex);
       if(f.type!=='error')$('tag').lastElementChild.textContent=replay?'图层记录 · 回放':f.terminal?'图层记录 · 完成':'图层记录 · 实时';
@@ -449,15 +455,29 @@ function tick(now){
     raf=requestAnimationFrame(tick);
   else adaptive.rest();
 }
+/** 文件自带的真实图层使用专用回放，不调用图像分块和系统识别。 */
+function hasLayers(img){return !!(img.psd||img.dxf);}
+/** 导入二维 CAD 线稿，切换到按轨迹绘制的协作模式。 */
+function openDxf(text,name,count){
+  try{
+    const drawing=Dxf.read(text);
+    if(Number.isInteger(count)&&count>=1&&count<=64)demoCount=count;
+    setCrew(true,false);setSource(drawing,name);demo();
+  }catch(error){importFailure(name,error);}
+}
 /** 首次导入长图优先显示分层，用户手选效果后保留选择。 */
 function setSource(img,name){
-  priorSource=null;source={img,name};selectedImage=!img.psd;
-  effect=img.psd?'layers':chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
+  priorSource=null;source={img,name};selectedImage=!hasLayers(img);
+  effect=hasLayers(img)?'layers':chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
   $('effect').value=effect;setFollow(true);
 }
 /** 导入本地图片，不发送到远端。 */
 async function importImage(file){
   if(!file)return;
+  if(/\.dxf$/i.test(file.name)){
+    if(file.size>Dxf.limit)throw Error('请选择 8 MB 内的文本 DXF');
+    openDxf(await file.text(),file.name);return;
+  }
   if(/\.psd$/i.test(file.name)){
     if(file.size>32*1024*1024)throw Error('请选择 32 MB 内的 PSD');
     setSource(PsdLayers.read(await file.arrayBuffer()),file.name);demo();return;
@@ -636,7 +656,7 @@ function save(){
 function focusMode(){document.body.classList.toggle('focus');screenPainter.resize();invalidate();}
 /** PSD 导入失败时暂停旧演示，避免用户把样例动画误认为本次结果。 */
 function importFailure(name,error){
-  if(/\.psd$/i.test(name)){
+  if(/\.(psd|dxf)$/i.test(name)){
     if(mode!=='live')setPlaying(false);
     native?.postMessage({action:'restorePlayer'});
   }
@@ -645,6 +665,7 @@ function importFailure(name,error){
 /** 统一处理拖放及粘贴的文件。 */
 function handleFile(file){
   if(/\.json$/i.test(file?.name))return cutPanel.file(file);
+  if(/\.dwg$/i.test(file?.name))return notice('请从 CAD 导出文本 DXF 后再导入');
   if(/\.ai$/i.test(file?.name))return notice('请用桌面版的导入按钮选择 .ai，在 Illustrator 中自动回放');
   if(!file)return;
   (/\.(jsonl|ndjson|flock)$/i.test(file.name)?loadRecord(file):importImage(file)).catch(e=>importFailure(file.name,e));
@@ -657,7 +678,7 @@ $('longSample').onclick=()=>{
     if(!longSample)longSample=makeLongPoster(sample);
     source={img:longSample,name:'Orange · 商品详情页'};
   }
-  setFollow(true);effect=priorSource||source.img.psd?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
+  setFollow(true);effect=priorSource||hasLayers(source.img)?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
 };
 /** 切换视窗只改变观察方式，不改变真实进度和时间。 */
 function setFollow(value){
@@ -846,6 +867,7 @@ win?.addEventListener('message',event=>{
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
     case 'finishCrew':window.Flock.psFrame('','',0);break;
     case 'endDrop':$('drop').hidden=true;break;
+    case 'dxf':openDxf(m.text,m.name,m.count);break;
     case 'image':window.Flock.openImage(m.data,m.name,false,m.count);break;
     case 'fail':window.Flock.fail(m.message);break;
     case 'demo':$('longSample').click();break;

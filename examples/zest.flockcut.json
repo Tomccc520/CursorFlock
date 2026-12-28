@@ -1,0 +1,120 @@
+{
+  "tracks": [
+    {
+      "type": "video",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 3000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 3000000,
+            "duration": 3000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 6000000,
+            "duration": 3000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 9000000,
+            "duration": 3000000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 12000000,
+            "duration": 3000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "audio",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 15000000
+          }
+        }
+      ]
+    },
+    {
+      "type": "audio",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 0,
+            "duration": 750000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 2870000,
+            "duration": 750000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 5870000,
+            "duration": 750000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 8870000,
+            "duration": 750000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 11870000,
+            "duration": 750000
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "segments": [
+        {
+          "target_timerange": {
+            "start": 300000,
+            "duration": 2300000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 3300000,
+            "duration": 2300000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 6300000,
+            "duration": 2300000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 9300000,
+            "duration": 2300000
+          }
+        },
+        {
+          "target_timerange": {
+            "start": 12300000,
+            "duration": 2300000
+          }
+        }
+      ]
+    }
+  ]
+}

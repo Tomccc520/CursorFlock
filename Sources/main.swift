@@ -15,7 +15,7 @@ private final class PlayerWebView: WKWebView {
     /// 其他格式仍交给原有浏览器文件导入逻辑。
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         if let url = (sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL])?.first,
-           ["ai","psd","json"].contains(url.pathExtension.lowercased()), let receiveArtwork {
+           ["ai","psd","json","dxf"].contains(url.pathExtension.lowercased()), let receiveArtwork {
             evaluateJavaScript("document.getElementById('drop').hidden=true")
             receiveArtwork(url)
             return true
@@ -150,7 +150,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = (Array(mime.keys)+["json"]).compactMap{UTType(filenameExtension:$0)}
+        panel.allowedContentTypes = (Array(mime.keys)+["json","dxf"]).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { status in completionHandler(status == .OK ? panel.urls : nil) }
     }
 
@@ -176,7 +176,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     private func pickFile(count:Int) {
         overlay.finish()
         let panel=NSOpenPanel()
-        panel.allowedContentTypes=(logTypes+Array(mime.keys)+["ai","json"]).compactMap{UTType(filenameExtension:$0)}
+        panel.allowedContentTypes=(logTypes+Array(mime.keys)+["ai","json","dxf"]).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { [weak self] result in
             if result == .OK, let url=panel.url { self?.open(url,count:count) }
         }
@@ -197,6 +197,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             let attr=try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
             guard attr.isRegularFile==true, let bytes=attr.fileSize,bytes<=maxBytes else {report("请选择 32 MB 内的普通文件");return}
             let ext=url.pathExtension.lowercased()
+            // 只在播放器解析本地文本图纸，不向 CAD 软件发送编辑指令。
+            if ext=="dxf", showWindow {
+                guard bytes<=8*1024*1024 else { report("DXF 图纸不能超过 8 MB");return }
+                let text=try String(contentsOf:url,encoding:.utf8)
+                stop()
+                call("openDxf(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
+                return
+            }
             if ext=="json", showWindow {
                 guard bytes<=16*1024*1024 else { report("时间轴文件不能超过 16 MB");return }
                 let text=String(decoding:try Data(contentsOf:url),as:UTF8.self)

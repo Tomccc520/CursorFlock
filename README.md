@@ -4,11 +4,17 @@
 
 **v0.6.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-mac-arm64.zip)
 
-[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-photoshop.mp4)
+**[浏览 10 个案例与 8 段视频](examples/README.md)** · [下载离线体验包](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Web.zip) · [PSD、AI、Blender 和剪辑素材](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip)
 
 **AI 负责制作真实源文件，CursorFlock 负责把制作过程可视化。**
 
 CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows、macOS 和浏览器里用鼠标群展示工作进度、回放关键步骤。播放器会根据绘制负载自动调整动画。
+
+| [CAD · 住宅平面图](examples/README.md) | [Photoshop · 详情页](examples/README.md) | [Blender · 相机装配](examples/README.md) |
+| --- | --- | --- |
+| [![户型图](examples/previews/apartment.jpg)](examples/README.md) | [![分层海报](examples/previews/photoshop.jpg)](examples/README.md) | [![复古相机](examples/previews/blender.jpg)](examples/README.md) |
+
+**试试 CAD 回放**　解压离线体验包，打开 `web/index.html`，拖入 `examples/apartment.dxf` 或 `examples/camera.dxf`。Windows 和 Mac 均无需安装 CAD。v0.6.0 桌面包尚不支持 DXF，请用体验包或当前源码。
 
 比如做一张分层海报，AI 调用支持 PSD 的设计工具制作并保存可编辑的源文件。每当 AI 完成背景、放入商品或排好标题，就把进度、预览图和选区发给 CursorFlock。你能看到鼠标群跟着这些步骤在画布上工作，完成后还能回放。
 
@@ -19,6 +25,8 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 ![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
 
 ### v0.6.0 使用提示
+
+[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-photoshop.mp4)
 
 - **新增三种回放**　Illustrator 使用演示副本，剪映 / CapCut 根据轨道时间定位，Blender 在独立窗口装配模型。打开「AI 提示词」可直接复制对应的请求。
 
@@ -331,7 +339,7 @@ def visualize(image_path, run_pipeline):
 - `web/` 提供离线播放器、示例绘制、事件状态机和鼠标动画。
 - `Windows/` 提供 Windows WPF 和 WebView2 桌面播放器、文件跟随及透明展示。
 - `Sources/` 提供 macOS 文件桥与 Apple Vision 区域检测。
-- `examples/` 包含原创示例图、Python 接入器和模拟工作流。
+- `examples/` 包含[案例库](examples/README.md)、DXF 图纸、轨道清单、Python 接入器和模拟工作流。
 - `skills/cursorflock/` 提供可单独使用的 Skill、Python 命令行和标准输入输出 MCP 服务。
 - `Tests/` 包含进度、时间回放、非法事件和状态边界测试。
 

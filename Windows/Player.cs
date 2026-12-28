@@ -79,7 +79,7 @@ namespace CursorFlock
         /// 拖入本地 PSD、AI 或时间轴文件时只使用系统提供的路径，其他格式仍交给网页播放器。
         void DropArtwork(object sender,DragEventArgs e){
             if(overlay==null||overlay.Active||!(e.Data.GetData(DataFormats.FileDrop) is string[] paths)||
-               paths.Length==0||(!paths[0].EndsWith(".psd",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".ai",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".json",StringComparison.OrdinalIgnoreCase)))return;
+               paths.Length==0||(!paths[0].EndsWith(".psd",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".ai",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".dxf",StringComparison.OrdinalIgnoreCase)&&!paths[0].EndsWith(".json",StringComparison.OrdinalIgnoreCase)))return;
             e.Handled=true;
             Send(new {action="endDrop"});
             try { Open(paths[0]); } catch(Exception error){ Report(error.Message); }
@@ -323,7 +323,7 @@ namespace CursorFlock
                     case "overlay": overlay.Begin();break;
                     case "copy": Clipboard.SetText(msg["text"]);break;
                     case "open":
-                        var pick=new OpenFileDialog { Filter="图片或任务|*.jsonl;*.ndjson;*.flock;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.psd;*.ai;*.json" };
+                        var pick=new OpenFileDialog { Filter="图片或任务|*.jsonl;*.ndjson;*.flock;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.psd;*.ai;*.json;*.dxf" };
                         int.TryParse(msg.TryGetValue("count",out var requestedCount)?requestedCount:"0",out int selectedCount);
                         if(pick.ShowDialog(this)==true)Open(pick.FileName,selectedCount);
                         break;
@@ -357,6 +357,12 @@ namespace CursorFlock
             if(file.FullName.StartsWith(@"\\") || (file.Attributes & FileAttributes.ReparsePoint)!=0 || file.Length>Limit)
                 throw new IOException("请选择 32 MB 内的本地普通文件");
             string ext=file.Extension.ToLowerInvariant().TrimStart('.');
+            // CAD 文本仅传给离线页面，保持原图纸不变。
+            if(ext=="dxf"){
+                if(file.Length>8*1024*1024)throw new IOException("DXF 图纸不能超过 8 MB");
+                Send(new {action="dxf",name=file.Name,text=File.ReadAllText(file.FullName,Encoding.UTF8),count});
+                return;
+            }
             if(ext=="json"){
                 if(file.Length>16*1024*1024)throw new IOException("时间轴文件不能超过 16 MB");
                 Send(new {action="cut",name=file.Name,text=File.ReadAllText(file.FullName,Encoding.UTF8),count});
