@@ -9,6 +9,11 @@
 const LayerPass=(()=>{
   /** 在下一屏进入视窗时开始框选，让新一组与上一组的工作区间重叠。 */
   function schedule(areas,spec){
+    // PSD 的前后遮挡取决于图层栈，不能按屏幕位置重新排序。
+    if(areas[0]?.psd){
+      const slot=spec.count/areas.length;
+      return areas.map((area,id)=>({...area,id,start:(id+.24)*slot,end:(id+.76)*slot}));
+    }
     const total=spec.count,groups=Array.from({length:total},()=>[]);
     for(const area of areas){
       if(area.sprite){groups[area.screen].push({...area,index:area.screen});continue;}
@@ -66,6 +71,15 @@ const LayerPass=(()=>{
     while(end<jobs.length&&jobs[end].start<=q)end++;
     return {done,active:jobs.slice(done,end)};
   }
-  return {schedule,rect,state,reveal,completed,targets};
+  /** 长 PSD 在两次框选之间移动到下一层中心，松开时画面保持静止。 */
+  function camera(jobs,q,spec){
+    if(spec.count===1)return 0;
+    const next=completed(jobs,q),a=jobs[Math.max(0,next-1)],b=jobs[next];
+    const from=ScrollStory.topFor(spec,a.box[1]+a.box[3]/2);
+    if(!next||!b)return from;
+    const to=ScrollStory.topFor(spec,b.box[1]+b.box[3]/2);
+    return from+(to-from)*reveal({start:a.end,end:b.start},q);
+  }
+  return {schedule,rect,state,reveal,completed,targets,camera};
 })();
 if(typeof module!=='undefined')module.exports=LayerPass;

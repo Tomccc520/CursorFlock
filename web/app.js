@@ -36,6 +36,26 @@ if(native)for(const link of document.querySelectorAll('a[data-project]')){
     native.postMessage({action:'projectLink',id:link.dataset.project});
   });
 }
+/** 只关闭当前播放器，外部 AI 和编辑器继续运行。 */
+$('quitPlayer').onclick=()=>{
+  if(native){native.postMessage({action:'quitPlayer'});return;}
+  setPlaying(false);disconnect();
+  if(window.opener)window.close();
+  notice('播放已停止，可按 ⌘W 或 Ctrl+W 关闭此标签页');
+};
+let psLayer=null;
+$('psLink').hidden=$('psWatch').hidden=!native;
+/** 在本机 PS 切到前台后才读取位置，等待时允许用户取消。 */
+$('psWatch').onclick=()=>{
+  const watching=$('psWatch').dataset.waiting==='yes';
+  native?.postMessage({action:watching?'psCancel':'psWatch',count:String(config.count)});
+  if(!watching)notice('请切到 Photoshop 并选择要跟随的文档，仅读取活动图层位置');
+};
+/** 只从桌面端主动发起，网页没有传入脚本、文件路径或文档 ID 的权限。 */
+$('psLink').onclick=()=>{
+  notice('正在连接 Photoshop，将在独立文档中展示当前原稿');
+  native?.postMessage({action:'psStart',count:String(config.count)});
+};
 $('overlay').hidden=!native;
 $('overlay').onclick=()=>native?.postMessage({action:'overlay'});
 const screenPainter=new Painter($('screen'));
@@ -72,6 +92,10 @@ function adjustReview(){
 /** 根据用户选择显示长图演示或普通海报步骤。 */
 function showDemo(img,layers=effect==='layers'){
   const layout=layoutFor(img);
+  if(img?.psd){
+    const message=img.approximate?'部分蒙版、剪贴或调整层已跳过，复杂效果为近似显示':'按可见图层从底到顶展示 · 点击图层可定位';
+    return {...Timeline.demo(20000*ms/duration),title:'PSD 图层',psd:true,message};
+  }
   if(layers){
     const f=layout?ScrollStory.panel(layout,ms/duration):Timeline.demo(20000*ms/duration);
     return {...f,title:layout?'长图分层':'图片分层',message:layout?'第 '+(f.step+1)+' / '+layout.count+' 屏 · 边滚动边生成图层':'点击图层定位，点击眼睛预览隐藏区域'};
@@ -238,14 +262,14 @@ function updateMode(){
   if(mode!=='review')snapshot={frames:[]};
   showTiming();
   $('save').disabled=!log.frames.length;$('review').disabled=!log.frames.length;
-  $('vision').hidden=!mac;$('end').textContent=stamp(duration);
+  $('vision').hidden=!mac||!!source.img.psd;$('end').textContent=stamp(duration);
   $('summary').textContent=idle?'等待开始事件':log.frames.length+' 条记录';
-  $('privacy').textContent=current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
-  $('effect').hidden=!demo;$('longSample').hidden=!demo;
+  $('privacy').textContent=demo&&source.img.psd?'图层顺序演示 · 原件未修改':current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
+  $('effect').hidden=!demo||!!source.img.psd;$('longSample').hidden=!demo;
   $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
-  $('import').title=demo?'导入图片':'导入图片并切换到流程演示';
+  $('import').title=demo?'导入 PSD 或图片':'导入 PSD 或图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
   if(!demo&&recordedImage&&current()?.image===loadedURL)fileInfo(recordedImage,'任务预览');
@@ -260,7 +284,7 @@ function disconnect(){
 }
 /** 切回演示不丢失刚才导入的原图。 */
 function demo(){
-  mode='demo';duration=layoutFor(source.img)?.duration??(effect==='rebuild'?Swarm.duration:20000);reel={frames:[]};autoAgents=true;
+  mode='demo';duration=source.img.duration??layoutFor(source.img)?.duration??(effect==='rebuild'?Swarm.duration:20000);reel={frames:[]};autoAgents=true;
   updatePreview(undefined);seekTo(0);setPlaying(true);updateMode();
 }
 /** 等待外部任务；进入该状态不会创建演示事件。 */
@@ -272,15 +296,36 @@ function live(){
 function newTask(){
   disconnect();log=Timeline.create();reel={frames:[]};autoAgents=true;mode='live';updatePreview(undefined);setPlaying(false);updateMode();
 }
+/** 只列出当前时间之前最近的 24 次图层上报，点击可回到对应预览。 */
+function layerHistory(index){
+  const frames=mode==='review'?snapshot.frames:log.frames;
+  const steps=$('steps');
+  while(index!=null&&steps.childElementCount<24){
+    const item=frames[index],button=document.createElement('button'),name=document.createElement('span');
+    const time=document.createElement('small');
+    time.textContent=stamp(item.t);name.textContent=item.layerName;
+    button.className=steps.childElementCount?'step done':'step active';
+    button.title=item.layerName+' · '+item.message;
+    const target=mode==='review'?reel.frames.find(frame=>frame.sourceIndex===index):null;
+    button.disabled=!target;
+    if(target)button.onclick=()=>{setPlaying(false);seekTo(target.t);};
+    button.append(time,name);steps.append(button);
+    index=item.previousLayer;
+  }
+  steps.scrollTop=0;
+}
 /** 步骤列表只在阶段改变时重建，避免每帧触发布局。 */
 function sidebar(f){
   const replay=mode==='review',isDemo=mode==='demo';
-  const key=[mode,f?.step,f?.type,f?.title,f?.steps.join('|')].join('/');
+  const key=[mode,pace,f?.layerIndex,f?.step,f?.type,f?.title,f?.steps.join('|')].join('/');
   if(oldKey!==key){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
-    $('tag').lastElementChild.textContent=isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
-    for(const [i,s] of (f?.steps || []).entries()){
+    $('tag').lastElementChild.textContent=f?.psd?'PSD · 可见图层':isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    if(f?.layerIndex!=null){
+      layerHistory(f.layerIndex);
+      if(f.type!=='error')$('tag').lastElementChild.textContent=replay?'图层记录 · 回放':f.terminal?'图层记录 · 完成':'图层记录 · 实时';
+    }else for(const [i,s] of (f?.steps || []).entries()){
       const b=document.createElement('button'),em=document.createElement('em'),span=document.createElement('span');
       const done=f.type==='done'||i<f.step;
       b.className='step '+(done?'done':i===f.step?'active':'');
@@ -290,7 +335,7 @@ function sidebar(f){
       b.disabled=mode==='live'||target==null;b.onclick=()=>seekTo(target);$('steps').append(b);
     }
     const active=$('steps').children[f?.step??0];
-    if(active&&!$('steps').hidden&&f.steps.length>5)$('steps').scrollTop=Math.max(0,(f.step-2)*active.offsetHeight);
+    if(f?.layerIndex==null&&active&&!$('steps').hidden&&f.steps.length>5)$('steps').scrollTop=Math.max(0,(f.step-2)*active.offsetHeight);
   }
   const p=f?.progress;
   const pc=p==null?(f?'处理中':'—'):f?.type!=='done'&&p===100?'收尾中':Math.floor(p)+'%';
@@ -332,15 +377,29 @@ function tick(now){
   raf=0;
   if(document.hidden)return;
   const liveMode=mode==='live';
-  if(!dirty&&!playing&&!liveMode)return;
+  const linked=psLayer&&screenPainter.overlay==='pointers';
+  if(!dirty&&!playing&&!liveMode&&!linked)return;
   const level=adaptive.level;
-  if(!adaptive.begin(now,urgentFrame||(!playing&&!liveMode))){
+  if(!adaptive.begin(now,urgentFrame||(!linked&&!playing&&!liveMode))){
     raf=requestAnimationFrame(tick);
     return;
   }
   if(level!==adaptive.level)showQuality();
   urgentFrame=false;
   const started=performance.now();
+  if(linked){
+    if(psLayer.finished){
+      screenPainter.c.clearRect(0,0,screenPainter.w,screenPainter.h);
+      adaptive.rest();return;
+    }
+    const view=adaptive.settings({...config,count:psLayer.count},1);
+    if(psLayer.live){
+      if(!psLayer.draw(screenPainter,now,view)){adaptive.rest();return;}
+    }else psLayer.draw(screenPainter,now,view,()=>native.postMessage({action:'psNext'}));
+    adaptive.record(performance.now()-started);
+    if(!raf&&!psLayer.sent)raf=requestAnimationFrame(tick);
+    return;
+  }
   if(playing&&mode!=='live'){
     ms+=Math.max(0,now-lastTick)*Number($('speed').value);
     if(ms>=duration){if(loop)ms%=duration;else{ms=duration;setPlaying(false);}}
@@ -374,13 +433,17 @@ function tick(now){
 }
 /** 首次导入长图优先显示分层，用户手选效果后保留选择。 */
 function setSource(img,name){
-  priorSource=null;source={img,name};selectedImage=true;
-  effect=chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
+  priorSource=null;source={img,name};selectedImage=!img.psd;
+  effect=img.psd?'layers':chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
   $('effect').value=effect;setFollow(true);
 }
 /** 导入本地图片，不发送到远端。 */
 async function importImage(file){
   if(!file)return;
+  if(/\.psd$/i.test(file.name)){
+    if(file.size>32*1024*1024)throw Error('请选择 32 MB 内的 PSD');
+    setSource(PsdLayers.read(await file.arrayBuffer()),file.name);demo();return;
+  }
   if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||file.size>32*1024*1024)throw Error('请选择 32 MB 内的 JPG、PNG、WebP 或 GIF');
   const url=URL.createObjectURL(file);
   try{
@@ -470,8 +533,26 @@ function analyze(){
 }
 /** 原生端只传递经过本地读取的字符串，不执行文件中的代码。 */
 window.Flock={
+  /** 等待 PS 切到前台时保留取消入口，退出后恢复正常控件。 */
+  psWaiting(active){
+    $('psWatch').dataset.waiting=active?'yes':'no';
+    $('psWatch').textContent=active?'取消跟随':'PS 跟随';
+    $('psLink').disabled=active;
+    $('overlay').disabled=active;
+  },
+  /** 跟随帧只绘制透明指针，与修改演示副本的回放回调分离。 */
+  psObserve(label,region,count){
+    if(!psLayer?.live)psLayer=new PhotoshopFollow(count);
+    if(psLayer.observe(label,region,performance.now()))invalidate();
+  },
+  /** 收到 PS 的确认才更换选框。完成后清空所有虚拟指针，保留 PS 原生画布。 */
+  psFrame(label,region,count){
+    psLayer=region?new PhotoshopPass(label,region,count,psLayer):{finished:true};
+    invalidate();
+  },
   /** 复用实时任务和回放。只在进入演示时从头播放，退出后恢复原有布局。 */
   overlay(style){
+    if(!style){psLayer=null;window.Flock.psWaiting(false);}
     screenPainter.overlay=style;
     document.body.classList.toggle('overlay',!!style);
     document.body.classList.toggle('pointers',style==='pointers');
@@ -479,7 +560,7 @@ window.Flock={
     screenPainter.column.reset();
     screenPainter.paper.prepare(null);
     screenPainter.c.clearRect(0,0,screenPainter.w,screenPainter.h);
-    if(style&&mode!=='live'){seekTo(0);setPlaying(true);}
+    if(style&&!psLayer&&mode!=='live'){seekTo(0);setPlaying(true);}
     invalidate();
   },
   receive(text,reset=false,replay=false){
@@ -490,11 +571,13 @@ window.Flock={
     }catch(e){disconnect();fail('事件解析失败 · '+e.message);}
   },
   fail,
-  openImage(data,name,runVision=false){
-    decode(data).then(img=>{
+  async openImage(data,name,runVision=false,count=0){
+    try{
+      const img=/\.psd$/i.test(name)?PsdLayers.fromURL(data):await decode(data);
+      if(img.psd&&Number.isInteger(count)&&count>=1&&count<=64)demoCount=count;
       setSource(img,name);
-      if(runVision){newTask();analyze();}else demo();
-    }).catch(e=>notice(e.message));
+      if(runVision&&!img.psd){newTask();analyze();}else demo();
+    }catch(e){importFailure(name,e);}
   }
 };
 /** 下载当前记录，保存的内容可能包含预览图。 */
@@ -506,10 +589,18 @@ function save(){
 }
 /** 专注模式隐藏所有不参与录屏的界面。 */
 function focusMode(){document.body.classList.toggle('focus');screenPainter.resize();invalidate();}
+/** PSD 导入失败时暂停旧演示，避免用户把样例动画误认为本次结果。 */
+function importFailure(name,error){
+  if(/\.psd$/i.test(name)){
+    if(mode!=='live')setPlaying(false);
+    native?.postMessage({action:'restorePlayer'});
+  }
+  notice(error.message);
+}
 /** 统一处理拖放及粘贴的文件。 */
 function handleFile(file){
   if(!file)return;
-  (/\.(jsonl|ndjson|flock)$/i.test(file.name)?loadRecord(file):importImage(file)).catch(e=>notice(e.message));
+  (/\.(jsonl|ndjson|flock)$/i.test(file.name)?loadRecord(file):importImage(file)).catch(e=>importFailure(file.name,e));
 }
 /** 一键体验长图，再次点击恢复先前图片，不替换任务记录。 */
 $('longSample').onclick=()=>{
@@ -519,7 +610,7 @@ $('longSample').onclick=()=>{
     if(!longSample)longSample=makeLongPoster(sample);
     source={img:longSample,name:'Orange · 商品详情页'};
   }
-  setFollow(true);effect=priorSource?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
+  setFollow(true);effect=priorSource||source.img.psd?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
 };
 /** 切换视窗只改变观察方式，不改变真实进度和时间。 */
 function setFollow(value){
@@ -538,6 +629,12 @@ $('screen').addEventListener('click',event=>{
   const spec=interactiveStory(),nav=screenPainter.column.nav;
   if(!spec||!nav||event.offsetX<nav.x-8||event.offsetX>nav.x+nav.w+8||event.offsetY<nav.y||event.offsetY>nav.y+nav.h)return;
   const n=clamp(Math.round(((event.offsetY-nav.y)/nav.h-spec.visible/2)/spec.step),0,spec.count-1);
+  const column=screenPainter.column;
+  if(column.image.psd){
+    const center=n*spec.step+spec.visible/2;
+    const nearest=column.layerJobs().reduce((best,job)=>Math.abs(job.box[1]+job.box[3]/2-center)<Math.abs(best.box[1]+best.box[3]/2-center)?job:best);
+    seekTo(duration*(nearest.end+.00001)/spec.count);return;
+  }
   seekTo(duration*(n+.54)/spec.count);
 });
 /** 触控板上下滚动可快速细看长图，松手后由用户决定何时继续。 */
@@ -671,10 +768,13 @@ win?.addEventListener('message',event=>{
   const m=event.data;
   switch(m.action){
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
-    case 'image':window.Flock.openImage(m.data,m.name);break;
+    case 'image':window.Flock.openImage(m.data,m.name,false,m.count);break;
     case 'fail':window.Flock.fail(m.message);break;
     case 'demo':$('longSample').click();break;
-    case 'restore':window.Flock.overlay('');break;
+    case 'psWaiting':window.Flock.psWaiting(m.active);break;
+    case 'psObserve':window.Flock.psObserve(m.label,m.region,m.count);break;
+    case 'psFrame':window.Flock.psFrame(m.label,m.region,m.count);break;
+    case 'restore': window.Flock.overlay('');break;
   }
 });
 native?.postMessage({action:'ready'});

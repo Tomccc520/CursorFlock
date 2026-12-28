@@ -179,7 +179,7 @@ class Painter {
     const floating=!!this.overlay,pointers=this.overlay==='pointers';
     // 真实定位按用户框出的可见画布投影，不假设目标软件已经按播放器节奏滚动。
     const direct=pointers&&rebuild==null;
-    if(direct&&(!frame.agents.length||frame.terminal))return;
+    if(direct&&(!frame.agents.length||frame.terminal)){this.hits=[];return;}
     const pad=floating?0:focus?15:W<540?48:56;
     const scale=image?Math.max(.00001,Math.min((W-2*(floating?0:focus?16:36))/image.width,(H-pad*2)/image.height)):1;
     let w=image?image.width*scale:W*.70,h=image?image.height*scale:H*.65;
@@ -195,8 +195,8 @@ class Painter {
       this.column.setup(image,spec,config.count,pad);
       this.column.layers(rebuild,config,k,light,layout&&!config.follow&&!floating?{x:l,y:t,w,h,d:this.ratio,spec:{visible:1}}:null);
       if(layout&&!config.follow&&!floating){
-        const page=ScrollStory.frame(layout,rebuild);
-        if(config.boxes)this.selection([l,t+page.top*h,w,h*layout.visible],tones[0],clock);
+        const top=image.psd?LayerPass.camera(this.column.layerJobs(),rebuild*layout.count,layout):ScrollStory.frame(layout,rebuild).top;
+        if(config.boxes)this.selection([l,t+top*h,w,h*layout.visible],tones[0],clock);
       }
       return;
     }
@@ -233,7 +233,9 @@ class Painter {
     }
     if(active){this.rebuild(rebuild,config,k);return;}
     const fallback=!frame.agents.length;
-    const count=config.visible??config.count;
+    // 真实框选按实际目标绘制，只有无框的普通鼠标特效按用户设置补齐。
+    const anchored=view.drag!=null||frame.agents.some(a=>a.box);
+    const count=anchored?Math.min(frame.agents.length,config.visible??config.count):config.visible??config.count;
     const size=this.pointerScale(config,k)*clamp(1.14-Math.sqrt(count)*.061,.56,1);
     // 新图使用新的坐标系，不从旧图的同名锚点飞入。
     const prior=previous?.previewIndex===frame.previewIndex&&previous?.agents;
@@ -252,6 +254,8 @@ class Painter {
             label:i===0?(frame.terminal?frame.type==='done'?'完成':'已停止':frame.steps[frame.step]):''};
         }
         // 额外指针只沿已报告的选区边缘协作。没有框时停留在真实锚点附近。
+        // PS 已按实际视图和图层大小分配各指针，直接使用落点，避免二次插值。
+        if(view.drag!=null)return frame.agents[i];
         const root=frame.agents[i%frame.agents.length],helper=i>=frame.agents.length;
         const cur=root,old=byID?.get(cur.id)||{x:clamp(cur.x+(cur.x>.5?-.13:.13),0,1),y:clamp(cur.y+(i%2?.1:-.1),0,1)};
         const f=Swarm.ease(lerp-before/380);
@@ -271,7 +275,7 @@ class Painter {
         return {...cur,x:px,y:py,
           pulse:lerp>=1&&Math.abs(dx)+Math.abs(dy)>.01?(lerp-1)*.36:1};
       }
-      const a=point(0),color=tones[i],x=l+a.x*w,y=t+a.y*h;
+      const a=point(0),color=tones[view.drag!=null?a.tone:i],x=l+a.x*w,y=t+a.y*h;
       if(config.boxes&&a.box){
         const [bx,by,bw,bh]=a.box;
         this.selection([l+bx*w,t+by*h,bw*w,bh*h],color,clock);
@@ -288,7 +292,11 @@ class Painter {
       if(pulse<.28){
         c.save();c.globalAlpha=1-pulse/.28;c.strokeStyle=color;c.lineWidth=2;c.beginPath();c.arc(x,y,4+pulse*60,0,7);c.stroke();c.restore();
       }
-      this.cursor(x,y,color,helper?size*.76:size);
+      // 在 PS 画布边缘向内翻转箭头，尖端仍紧贴选框的实际拖动角。
+      if(view.drag!=null&&(W-x<20*size||H-y<24*size)){
+        c.save();c.translate(x,y);c.scale(W-x<20*size?-1:1,H-y<24*size?-1:1);
+        this.cursor(0,0,color,size);c.restore();
+      }else this.cursor(x,y,color,helper?size*.76:size);
       if(config.labels&&label&&labels++<(W<520?3:6))this.label(x,y,label,color,k);
     }
     if(crop){c.restore();this.column.navigator(crop.top,Math.round(crop.top/story.step));}

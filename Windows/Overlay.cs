@@ -52,13 +52,43 @@ namespace CursorFlock
         readonly WebView2CompositionControl page;
         readonly DispatcherTimer timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(120)};
         readonly Forms.NotifyIcon tray;
-        ToolPanel prompt;
+        ToolPanel prompt,exitPanel;
         Forms.Form picker;
         IntPtr target,style;
         uint pid;
         Rect previous;
         WindowState state;
         bool active,showing;
+        internal bool Photoshop,Following;
+        internal bool Active=>active;
+
+        /// 检查是否为当前 Photoshop 进程，不读取窗口标题和文档内容。
+        internal bool PhotoshopFront(){
+            GetWindowThreadProcessId(GetForegroundWindow(),out uint current);
+            if(current==0 || (active && current!=pid))return false;
+            try{
+                using(var app=System.Diagnostics.Process.GetProcessById((int)current))
+                    return app.ProcessName.Equals("Photoshop",StringComparison.OrdinalIgnoreCase);
+            }catch(ArgumentException){return false;}
+        }
+        Rectangle? automaticRect;
+        bool manual;
+        /// 新的 PS 图层到达后，重新对准当前可见画布，不调用系统鼠标。
+        internal void AlignPhotoshop(Rectangle r){
+            if(manual||automaticRect==r)return;
+            automaticRect=r;
+            if(!showing)return;
+            SetWindowPos(Handle,(IntPtr)(-1),r.X,r.Y,r.Width,r.Height,0x30);
+            var bounds=Forms.Screen.FromRectangle(r).WorkingArea;
+            exitPanel.Location=new Point(r.Right-34,r.Top-34>=bounds.Top?r.Top-34:r.Top+4);
+        }
+        internal Action OnFinish;
+        internal bool CanAdvance {
+            get {
+                GetWindowThreadProcessId(GetForegroundWindow(),out uint current);
+                return showing && host.IsVisible && current==pid && Photoshop;
+            }
+        }
         int generation;
         IntPtr Handle=>new WindowInteropHelper(host).Handle;
 
@@ -68,7 +98,7 @@ namespace CursorFlock
             host=window;page=view;
             tray=new Forms.NotifyIcon {Icon=Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath),
                 Text="CursorFlock · 双击返回播放器",ContextMenuStrip=new Forms.ContextMenuStrip()};
-            tray.ContextMenuStrip.Items.Add("重新框选",null,(s,e)=>Begin());
+            tray.ContextMenuStrip.Items.Add("重新框选",null,(s,e)=>{manual=Photoshop;Begin();});
             tray.ContextMenuStrip.Items.Add("返回播放器",null,(s,e)=>Return());
             tray.ContextMenuStrip.Items.Add("退出",null,(s,e)=>host.Close());
             tray.DoubleClick+=(s,e)=>Return();
@@ -85,14 +115,30 @@ namespace CursorFlock
                 style=GetStyle(Handle,-20);
             }
             generation++;active=true;tray.Visible=true;
+            tray.ContextMenuStrip.Items[0].Visible=!Following;
             host.Hide();timer.Stop();CloseTools();
+            if(Photoshop&&automaticRect.HasValue&&!manual){
+                target=GetForegroundWindow();
+                GetWindowThreadProcessId(target,out pid);
+                try {
+                    using(var app=System.Diagnostics.Process.GetProcessById((int)pid))
+                        if(app.ProcessName.Equals("Photoshop",StringComparison.OrdinalIgnoreCase)){
+                            Present(automaticRect.Value,false);return;
+                        }
+                } catch(ArgumentException){}
+            }
+            if(Following){Return();return;}
             var rect=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
             prompt=new ToolPanel(new Rectangle(rect.Left+rect.Width/2-256,rect.Top+32,512,112));
-            prompt.Controls.Add(new Forms.Label {Text="先切到目标软件，再选模式并拖出范围。双击托盘图标返回。",
+            prompt.Controls.Add(new Forms.Label {Text=Photoshop?"切到 Photoshop，框选新的空白画布。点 × 停止联动。":"先切到目标软件，再选模式并拖出范围。双击托盘图标返回。",
                 TextAlign=ContentAlignment.MiddleCenter,Bounds=new Rectangle(4,4,504,48)});
-            AddButton("仅鼠标群",50,()=>Pick(false));
-            AddButton("鼠标和素材",199,()=>Pick(true));
-            AddButton("取消",348,Return);
+            if(Photoshop)AddButton("框选 PS 画布",90,()=>Pick(false));
+            else {
+                AddButton("仅鼠标群",13,()=>Pick(false));
+                AddButton("鼠标和素材",137,()=>Pick(true));
+            }
+            AddButton("取消",261,Return);
+            AddButton("关闭软件",385,host.Close);
             prompt.Show();
         }
 
@@ -111,6 +157,15 @@ namespace CursorFlock
             target=GetForegroundWindow();
             GetWindowThreadProcessId(target,out pid);
             if(pid==0||pid==System.Diagnostics.Process.GetCurrentProcess().Id){System.Media.SystemSounds.Beep.Play();return;}
+            if(Photoshop){
+                try {
+                    using(var app=System.Diagnostics.Process.GetProcessById((int)pid))
+                        if(!app.ProcessName.Equals("Photoshop",StringComparison.OrdinalIgnoreCase)){
+                            System.Media.SystemSounds.Beep.Play();return;
+                        }
+                } catch(ArgumentException){return;}
+            }
+            manual=Photoshop;
             CloseTools();
             var p=picker=new Forms.Form {FormBorderStyle=Forms.FormBorderStyle.None,ShowInTaskbar=false,
                 StartPosition=Forms.FormStartPosition.Manual,Bounds=Forms.SystemInformation.VirtualScreen,
@@ -147,6 +202,14 @@ namespace CursorFlock
                 if(!SetWindowPos(Handle,(IntPtr)(-1),r.X,r.Y,r.Width,r.Height,0x30)) {Return();return;}
                 await page.ExecuteScriptAsync(material?"window.Flock.overlay('material')":"window.Flock.overlay('pointers')");
                 if(version!=generation)return;
+                // 独立按钮优先放在选区外，画布继续透传鼠标操作。
+                var bounds=Forms.Screen.FromRectangle(r).WorkingArea;
+                int y=r.Top-34>=bounds.Top?r.Top-34:Math.Max(r.Top,bounds.Top)+4;
+                exitPanel=new ToolPanel(new Rectangle(Math.Min(r.Right,bounds.Right)-34,y,30,30));
+                var exit=new Forms.Button {Text="✕",AccessibleName="关闭悬浮，返回播放器",Dock=Forms.DockStyle.Fill,
+                    FlatStyle=Forms.FlatStyle.Flat};
+                exit.Click+=(s,e)=>Return();
+                exitPanel.Controls.Add(exit);
                 showing=true;host.Opacity=1;timer.Start();Refresh();
             } catch(Exception){if(version==generation)Return();}
         }
@@ -157,8 +220,10 @@ namespace CursorFlock
             if(!showing)return;
             if(!IsWindow(target)){Return();return;}
             GetWindowThreadProcessId(GetForegroundWindow(),out uint current);
-            if(current==pid){if(!host.IsVisible)host.Show();}
-            else if(host.IsVisible)host.Hide();
+            if(current==pid){
+                if(!host.IsVisible)host.Show();
+                if(!exitPanel.Visible)exitPanel.Show();
+            } else {if(host.IsVisible)host.Hide();exitPanel.Hide();}
         }
 
         /// 不论处于设置、框选或播放阶段，均可恢复播放器。
@@ -166,6 +231,8 @@ namespace CursorFlock
         {
             if(!active)return;
             generation++;timer.Stop();active=showing=false;tray.Visible=false;
+            Photoshop=manual=Following=false;automaticRect=null;OnFinish?.Invoke();
+            if(!host.IsLoaded)return;
             CloseTools();host.Hide();host.Topmost=false;host.ShowActivated=true;
             host.Layout(false);SetStyle(Handle,-20,style);
             host.Left=previous.Left;host.Top=previous.Top;host.Width=previous.Width;host.Height=previous.Height;
@@ -174,7 +241,7 @@ namespace CursorFlock
         }
 
         /// 释放临时设置窗口，不关闭外部应用。
-        void CloseTools(){prompt?.Dispose();prompt=null;picker?.Dispose();picker=null;}
+        void CloseTools(){exitPanel?.Dispose();exitPanel=null;prompt?.Dispose();prompt=null;picker?.Dispose();picker=null;}
 
         /// 进程退出时清理托盘和定时器。
         public void Dispose(){generation++;timer.Stop();CloseTools();tray.Dispose();}

@@ -151,6 +151,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Menlo,monospace;ba
 #steps{max-height:215px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @media(max-height:790px){#steps{max-height:185px}}
 @media(max-height:730px){#steps{max-height:165px}}
+/* 窄窗口里优先显示 PS 跟随与回放，避免工具条压住模式标签。 */
+@media(max-width:1060px){.tools:has(#psWatch:not([hidden])) .textTool{padding-inline:6px}}
+@media(max-width:970px){#stage:has(#psWatch:not([hidden])) .tag{top:56px}}
 @media(max-width:470px){.tools .textTool{font-size:11px;padding-inline:6px}.tools button{width:27px}.tag{padding:0 7px;font-size:11px}}
 
 #layerStack{background:#191a20;border:1px solid #33343d;border-radius:9px;overflow:hidden}
@@ -254,3 +257,8 @@ body.overlay main,body.overlay .workspace,body.overlay #stage{display:block;widt
   #layerList{height:clamp(72px,100vh - 544px,140px)}
   #steps{max-height:clamp(100px,100vh - 489px,165px)}
 }
+#import{gap:4px}
+@media(max-width:1060px){.psdHint{display:none}}
+#quitPlayer{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:9px;color:#bdbcc9}
+#quitPlayer:hover,#quitPlayer:focus-visible{background:#b63747;color:#fff}
+@media(max-width:420px){.brand>span{font-size:16px}.actions{gap:2px}.actions .primary{gap:4px}}

@@ -112,3 +112,13 @@ property('轻量悬浮展示保留原本可见的真实坐标，不改变任务�
   });
   assert.equal(JSON.stringify(agents),original);
 },64);
+
+property('悬浮框选只绘制实际元素，数量上限不会在同一框里补指针',int=>{
+  const p=painter(),calls=[];
+  Object.assign(p,{w:800,h:500,overlay:'pointers',panel:{},column:{reset(){}},paper:{prepare(){}},
+    canvas:{parentElement:{classList:{contains:()=>false}}},c:{clearRect(){}},
+    cursor(x,y){calls.push([x,y]);}});
+  const agent={id:'商品',x:.5,y:.6,box:[.2,.3,.3,.3]};
+  p.draw({frame:{agents:[agent]},config:{count:1+int(64),boxes:false,trails:false},lerp:2,clock:1000,rebuild:null});
+  assert.deepEqual(calls,[[400,300]]);
+});

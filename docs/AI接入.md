@@ -12,6 +12,13 @@
 帮我制作一张橙子汽水海报，背景、商品和标题分别放在独立图层。每完成一层，就把实际进度和预览图发给 CursorFlock 展示。最后检查图层能否单独编辑，把 PSD 源文件、成图和回放文件给我。如果无法制作或验证 PSD，请说明限制。
 ```
 
+### 实际制作与原件演示
+
+- Codex、Claude、豆包等能走哪条流程，取决于当前会话能否调用本机工具，以及制作工具能否导出分层文件和中间预览。
+- 制作时先用 `flock_start` 开启 `effect="track"`。每次实际完成一层，用 `flock_update` 发送 `layer_name` 和 `image_path`，传这一刻的完整画布。可附真实 `agents` 选区。播放器直接更新预览并记录层名。多层可以共用一个 step。验证文件后再 `flock_finish`。讲解模式会为同一阶段里的各层留出时间。面板列出最近 24 次上报，完整记录保留全部事件。
+- 只拿到 PSD 时，直接拖入，或用 `flock_rebuild` 传 `{"image_path":"/项目/海报.psd","cursor_count":40}`。桌面版自动按可见图层从底到顶演示。返回的 `player` 只代表打开请求，实际图层由播放器读取。原件不写入 JSONL，不返回 task_id 或 record。再次播放请重新打开 PSD。仅有 PNG/JPG 时只能模拟。
+- PSD 限 RGB 8 位、32 MB、至少两个可见像素层。画布和可见层解码总量（含像素蒙版）各限 6400 万像素，最多 512 层。复杂效果可能简化或跳过。应用右上角 × 退出，悬浮旁的 × 返回播放器。
+
 ## 发图演示
 
 把图片和这句话一起发出去。长图只需发完整的一张。
@@ -25,7 +32,7 @@
 不用附图。把主题、标题和画面换成你想要的内容。
 
 ```text
-帮我做一张橙子汽水海报，标题是「一口鲜橙」，画面要有橙片和冰块。用 CursorFlock 展示制作进度，最后给我成图和回放文件。
+帮我做一张可编辑的 PSD 海报，背景、商品、标题分层。每做好一层就把层名和当前画布发给 CursorFlock 展示。最后检查分层，给我 PSD、成图和回放。只有最终 PSD 时，直接按原图层演示。
 ```
 
 ## 做大型工程，完成后再看
@@ -36,12 +43,24 @@
 
 已接入的 AI 可以在创建任务时传 `open_player=false`，完成并校验后用 `flock_open` 打开。实时展示时，播放器默认自动调节性能。需要固定指针数量录屏时，在「鼠标群」里关闭「自动性能调节」。不用让 AI 反复修改指针数量。
 
-## PS 悬浮
+## Photoshop 实时跟随
 
-附图发送。看到设置条后，切到 Photoshop，选「鼠标和素材」，拖出要展示的范围。也可以把 Photoshop 换成 Illustrator。
+> 连接 Photoshop，参考这张图制作可编辑的分层详情页，标题和正文保留文字图层。制作时用 CursorFlock 悬浮跟随当前图层，每个元素一个鼠标，结束后关闭展示并交付 PSD。
+
+AI 需要有独立的本机 Photoshop 制作工具。先创建或激活目标文档，保持 PS 在前台，再发送下列 MCP 调用。使用真实返回的任务 ID。普通聊天或只生成文件的环境不能直接触发 PS 跟随。
+
+1. `flock_start` 传 `{"title":"详情页","steps":["布局","排版"],"photoshop_live":true}`。
+2. 完成关键步骤后用 `flock_update` 传 `{"task_id":"实际任务ID","step":0,"message":"已完成布局"}`。当前层的位置由桌面版只读获取，无需截图、选区和路径。按层操作之间让 PS 有机会刷新，不要等待动画。
+3. 成功或失败均调用 `flock_finish`，例如 `{"task_id":"实际任务ID","outcome":"done","message":"PSD 已保存"}`。出错时用 `error` 及实际原因。独立悬浮窗口会退出，PS 不受影响。
+
+`photoshop_live` 仅适用于 `flock_start`，不能搭配 `overlay=true`、`open_player=false` 或重建特效。返回的 `open_requested` 仅表示已请求启动，其他状态不能视为已启动。桌面端等待绑定首个活动文档最多 90 秒，切到其他窗口会暂停。当前层与最近 1.8 秒内的其他层各显示一个指针，最多四个。缩放、平移或切换文档会清除过期位置。快速切层及长时间占用 PS 的脚本可能漏掉中间步骤。只读采样的图层信息不写入回放文件，任务日志只保存 AI 提交的数据。桌面版也可手动点「PS 跟随」，切到目标文档，点 × 停止。
+
+## PS 回放提示词
+
+附上分层 PSD 原件。此模式使用 Photoshop 原生图层和独立演示文档。
 
 ```text
-用 CursorFlock 在 Photoshop 上悬浮演示这张图。隐藏播放器外框，让 40 个鼠标从空白逐层搭建，保留原文档。
+用 CursorFlock 在 Photoshop 里展示这份 PSD。让虚拟鼠标分别对准不同图层，在 PS 新文档中逐层搭建，保留原稿。
 ```
 
 ![播放器里的提示词复制入口](AI接入界面.png)
@@ -60,9 +79,17 @@
 - **只有脚本或 Skill**时，可通过同一份 bridge.py 的命令行逐步写入记录，无需启动长期进程。
 - **有模型进度回调**时，优先让生成端直接调用 Python 写入器。AI 只在主要节点汇报即可。没有回调的耗时调用在等待期间只显示最后已知状态，不模拟中间步骤。
 
+## 在 Photoshop 里逐层搭建
+
+带分层 PSD 的桌面用户可以使用 **PS 回放**。在 PS 打开原稿，切回 CursorFlock 点「PS 回放」，PS 新建空白演示画布后自动对齐。只有自动定位不可用时才需要手动框选。每轮最多四个指针各自定位一个可见顶层对象，后续图层先预选，当前层完成后由 PS 实际复制，同一时刻只提交一次。切换应用会隐藏指针，返回后继续。联动时保留 PS 原生图层面板和画布，鼠标图形与框线由透明窗口绘制。
+
+AI 获得用户明确要求后，直接调用 `flock_rebuild`，参数为 `{"image_path":"/项目/海报.psd","photoshop":true,"cursor_count":4}`。这是对已完成文件的分层展示，返回的是打开请求。MCP 入口沿用 32 MB、RGB 8 位文件头限制。若原稿较大，可先在 Photoshop 打开 RGB 文档再从桌面入口启动。仅有 PNG/JPG 时请如实说明局限。
+
+Mac 使用系统自动化接口，首次可能需允许 CursorFlock 与 Photoshop 通信。Windows 使用 Photoshop 桌面版 COM 接口。两端只执行随包提供的脚本。演示文档不会自动保存。普通悬浮不调用 Photoshop。
+
 ## 在 Photoshop、Illustrator 等软件上悬浮（Windows 与 Mac 桌面预览版）
 
-`flock_start`、`flock_rebuild` 和 `flock_open` 可选传 `overlay: true`。本地应用会在后台打开设置条，由用户切到目标软件后选择展示方式、拖出范围。不会启动 Adobe 软件，也不读写文档。默认继续使用播放器。设置 `open_player: false` 或环境变量 `CURSORFLOCK_NO_OPEN=1` 会跳过启动。
+`flock_start`、`flock_rebuild` 和 `flock_open` 可选传 `overlay: true`。本地应用会在后台打开设置条，由用户切到目标软件后选择展示方式、拖出范围。不会启动 Adobe 软件或修改文档，只读取显式提供的文件。默认继续使用播放器。设置 `open_player: false` 或环境变量 `CURSORFLOCK_NO_OPEN=1` 会跳过启动。
 
 - 实际编辑用 `flock_start`，例如 `{"title":"海报排版","steps":["放置商品","调整文字"],"effect":"track","overlay":true}`。提示用户选择「仅鼠标群」。仅在有真实定位时上报 `agents`。将目标软件**当前可见画布**左上角作为 (0,0)，右下角作为 (1,1)。如果用户框选了完整原图，坐标就与原图一致。若画布已滚动，发送端要将坐标换算到可见范围。没有位置时传空数组清除旧指针。当前模式不自动获取或改变目标软件的滚动位置。
 - 成图演示用 `flock_rebuild`，例如 `{"image_path":"/项目/详情页.png","effect":"layers","overlay":true}`。选择「鼠标和素材」从空白逐层展示，或选「仅鼠标群」只看操作路径。长图的滚动发生在悬浮画面内。
@@ -90,7 +117,7 @@ python3 skills/cursorflock/scripts/bridge.py flock_rebuild "{\"image_path\":\"$P
 
 需要 PS 式选区和图层面板时指定 `effect="layers"`。例如让 AI 调用 `flock_rebuild` 并传入 `{"image_path":"/项目/详情页.jpg","effect":"layers","cursor_count":40}`。生成预览的工作流也可以使用此效果。已有实际定位时优先显示真实位置。
 
-分层演示从空白画布开始。指针拖出矩形时同步绘制素材，松开时添加缩略图。点眼睛隐藏或显示图层，点图层名可以在单图演示中暂停并跳到该区域。内置五屏详情图使用 37 个独立绘制的透明素材，外部图片按纹理分区。所有操作只在预览画布生效，不会产生真实 PSD 或独立的透明素材。
+分层演示从空白画布开始。指针拖出矩形时同步绘制素材，松开时添加缩略图。点眼睛隐藏或显示图层，点图层名可以在单图演示中暂停并跳到该区域。内置五屏详情图使用 37 个独立绘制的透明素材，外部 PNG、JPG 等成图按纹理分区。所有操作只在预览画布生效，不会产生真实 PSD 或独立的透明素材。
 
 Windows 双击 `Long-Image.cmd`，Mac 双击「体验长图跟随.command」。两端都可点击播放器里的「长图示例」。高度达到宽度两倍的图片自动分屏，相邻视窗保留约 18% 的内容。点击右侧小地图跳转，触控板在画布上滚动可暂停并调整播放位置，空格继续。选择「查看全图」可查看当前位置。
 
@@ -148,9 +175,9 @@ Mac 示例同样使用本地 stdio 服务。将两个绝对路径换成自己的
 
 | 工具 | 必填参数 | 用途 |
 | --- | --- | --- |
-| flock_rebuild | image_path | 一次创建并播放已有图片的重建演示，cursor_count 可选 |
+| flock_rebuild | image_path | 普通图片创建重建记录，PSD 直接请求本机按原层播放 |
 | flock_start | title、steps | 创建本地任务，返回 task_id 和 record，默认请求打开播放器 |
-| flock_update | task_id、step、message | 写入实际进展，可附 progress、highlight、agents、image_path |
+| flock_update | task_id、step、message | 写入实际进展，可附 progress、highlight、agents、image_path。上报 layer_name 须附 image_path |
 | flock_finish | task_id、outcome、message | 结束记录，outcome 取 done 或 error。取消时可用 error 并说明原因 |
 | flock_status | task_id | 查询记录中最后确认的阶段和状态，支持断线后接续 |
 | flock_open | task_id | 再次打开该任务。进行中继续跟随，已结束自动回放 |

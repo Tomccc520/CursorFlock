@@ -97,9 +97,20 @@ final class CanvasOverlay: NSObject {
     private var prompt: NSPanel?
     private var pickers: [NSPanel] = []
     private var output: NSPanel?
+    private var exitPanel: NSPanel?
     private var target: NSRunningApplication?
     private var material = false
     private var ready = false
+    private var automaticRect: NSRect?
+    private var manual = false
+    var photoshop = false
+    var following = false
+    var onFinish: (() -> Void)?
+    /// 只允许在已框选的同一个 Photoshop 前台进程里继续添加图层。
+    var canAdvance: Bool {
+        ready && output?.isVisible == true && target?.bundleIdentifier == "com.adobe.Photoshop" &&
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == target?.processIdentifier
+    }
     var active: Bool { status != nil }
 
     /// 复用同一 WebKit 实例，切换时不重新加载用户的文件。
@@ -123,6 +134,17 @@ final class CanvasOverlay: NSObject {
         return p
     }
 
+    /// 根据 PS 返回的画布位置调整透明窗口。用户手动校准后以手选区域为准。
+    func alignPhotoshop(_ rect: NSRect) {
+        guard !manual, automaticRect != rect else { return }
+        automaticRect = rect
+        guard let output else { return }
+        output.setFrame(rect, display: true)
+        exitPanel?.orderOut(nil)
+        installExitButton(rect)
+        refresh()
+    }
+
     /// 隐藏主窗口，提供菜单栏退出入口，不为悬浮模式申请系统权限。
     @objc func begin() {
         guard !active else { return }
@@ -138,7 +160,7 @@ final class CanvasOverlay: NSObject {
         item.button?.image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "CursorFlock")
         item.button?.toolTip = "CursorFlock · 返回播放器或重新框选"
         let menu = NSMenu()
-        menu.addItem(withTitle: "重新选择画布…", action: #selector(choose), keyEquivalent: "").target = self
+        if !following { menu.addItem(withTitle: "重新选择画布…", action: #selector(choose), keyEquivalent: "").target = self }
         menu.addItem(withTitle: "返回播放器", action: #selector(finish), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 CursorFlock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
@@ -150,7 +172,12 @@ final class CanvasOverlay: NSObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         main.orderOut(nil)
         if NSApp.isActive { NSApp.deactivate() }
-        choose()
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier:"com.adobe.Photoshop")
+        if photoshop, let rect = automaticRect, let app = apps.first(where:{ $0.isActive }) ?? apps.first {
+            target = app
+            material = false
+            present(rect)
+        } else if following { finish() } else { choose() }
     }
 
     /// 移除选区与展示面板，防止旧回调再次把上一幅画面显示到桌面。
@@ -161,6 +188,8 @@ final class CanvasOverlay: NSObject {
         prompt = nil
         for p in pickers { p.orderOut(nil) }
         pickers.removeAll()
+        exitPanel?.orderOut(nil)
+        exitPanel = nil
         output?.orderOut(nil)
         output?.contentView = nil
         output = nil
@@ -168,6 +197,7 @@ final class CanvasOverlay: NSObject {
 
     /// 让用户先切换到目标软件。面板只在设置时出现，展示时没有任何工具条。
     @objc private func choose() {
+        if following { finish(); return }
         guard active, let frame = NSScreen.main?.visibleFrame else { return }
         clearPanels()
         let p = panel(NSRect(x: frame.midX-246, y: frame.maxY-114, width: 492, height: 96))
@@ -181,16 +211,17 @@ final class CanvasOverlay: NSObject {
         bg.wantsLayer = true
         bg.layer?.cornerRadius = 14
         bg.layer?.masksToBounds = true
-        let caption = NSTextField(labelWithString: "先切到目标软件，再选展示方式并拖出画布范围")
+        let caption = NSTextField(labelWithString: photoshop ? "Photoshop 联动 · 框选空白演示画布后将逐层搭建" : "先切到目标软件，再选展示方式并拖出画布范围")
         caption.font = .systemFont(ofSize: 14, weight: .medium)
-        let note = NSTextField(labelWithString: "展示时鼠标可穿透，点菜单栏光标图标返回")
+        let note = NSTextField(labelWithString: photoshop ? "请保持画布位置与缩放，点 × 停止。原稿不会被保存或覆盖" : "展示时鼠标可穿透，点菜单栏光标图标返回")
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
-        let pointers = NSButton(title: "仅鼠标群", target: self, action: #selector(pick(_:)))
+        let pointers = NSButton(title: photoshop ? "框选 PS 画布" : "仅鼠标群", target: self, action: #selector(pick(_:)))
         let both = NSButton(title: "鼠标和素材", target: self, action: #selector(pick(_:)))
         both.tag = 1
         let cancel = NSButton(title: "取消", target: self, action: #selector(finish))
-        let actions = NSStackView(views: [pointers, both, cancel])
+        let quit = NSButton(title: "关闭软件", target: NSApp, action: #selector(NSApplication.terminate(_:)))
+        let actions = NSStackView(views: photoshop ? [pointers, cancel, quit] : [pointers, both, cancel, quit])
         actions.spacing = 10
         let stack = NSStackView(views: [caption, note, actions])
         stack.orientation = .vertical
@@ -207,7 +238,9 @@ final class CanvasOverlay: NSObject {
     @objc private func pick(_ button: NSButton) {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { NSSound.beep(); return }
-        material = button.tag == 1
+        if photoshop && app.bundleIdentifier != "com.adobe.Photoshop" { NSSound.beep(); return }
+        manual = photoshop
+        material = !photoshop && button.tag == 1
         target = app
         prompt?.orderOut(nil)
         prompt = nil
@@ -225,6 +258,22 @@ final class CanvasOverlay: NSObject {
         pickers.first?.makeKey()
     }
 
+    /// 关闭键独立于穿透画布，优先放在选区上方，点击后恢复播放器。
+    private func installExitButton(_ rect: NSRect) {
+        let bounds = NSScreen.screens.first { $0.frame.contains(NSPoint(x: rect.midX, y: rect.midY)) }?.visibleFrame ?? rect
+        let y = rect.maxY + 34 <= bounds.maxY ? rect.maxY + 3 : min(rect.maxY, bounds.maxY) - 32
+        let box = NSRect(x: min(rect.maxX, bounds.maxX) - 34, y: y, width: 30, height: 30)
+        let button = NSButton(title: "×", target: self, action: #selector(finish))
+        button.font = .systemFont(ofSize: 19, weight: .medium)
+        button.bezelStyle = .circular
+        button.toolTip = "关闭悬浮，返回播放器"
+        button.setAccessibilityLabel("关闭悬浮")
+        let p = panel(box)
+        p.appearance = NSAppearance(named: .darkAqua)
+        p.contentView = button
+        exitPanel = p
+    }
+
     /// 播放面板完全穿透。等待网页切换为纯画布后再显示，避免闪过播放器界面。
     private func present(_ rect: NSRect) {
         for p in pickers { p.orderOut(nil) }
@@ -232,6 +281,7 @@ final class CanvasOverlay: NSObject {
         let p = panel(rect)
         p.ignoresMouseEvents = true
         output = p
+        installExitButton(rect)
         main.contentView = nil
         p.contentView = web
         web.callAsyncJavaScript("window.Flock.overlay(style)", arguments: ["style":material ? "material" : "pointers"],
@@ -250,9 +300,11 @@ final class CanvasOverlay: NSObject {
         let matches = NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
         if !matches {
             output?.orderOut(nil)
+            exitPanel?.orderOut(nil)
             if !pickers.isEmpty { choose() }
-        } else if ready && output?.isVisible == false {
-            output?.orderFrontRegardless()
+        } else if ready {
+            if output?.isVisible == false { output?.orderFrontRegardless() }
+            if exitPanel?.isVisible == false { exitPanel?.orderFrontRegardless() }
         }
     }
 
@@ -263,6 +315,11 @@ final class CanvasOverlay: NSObject {
         NotificationCenter.default.removeObserver(self)
         NSStatusBar.system.removeStatusItem(item)
         status = nil
+        photoshop = false
+        following = false
+        automaticRect = nil
+        manual = false
+        onFinish?()
         clearPanels()
         main.contentView = web
         web.evaluateJavaScript("window.Flock.overlay('')")

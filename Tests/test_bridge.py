@@ -5,6 +5,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -29,6 +30,22 @@ class RecordTests(unittest.TestCase):
         self.addCleanup(setattr,bridge,"HOME",bridge.HOME)
         bridge.HOME = Path(tmp.name)
         self.rng = random.Random(int(os.environ.get("FLOCK_SEED",20261228)))
+
+    def test_follow_command(self):
+        """分别核对两个桌面入口，只传递任务路径，不把跟随请求误发到原稿回放。"""
+        for platform in ("darwin","win32"):
+            windows=platform=="win32"
+            with self.subTest(platform=platform),patch.object(bridge.sys,"platform",platform), \
+                    patch.object(bridge,"WINDOWS",windows),patch.object(Path,"is_file",return_value=True), \
+                    patch.dict(os.environ,{"CURSORFLOCK_NO_OPEN":"0"}),patch.object(bridge.subprocess,"Popen") as proc:
+                record=Path("C:/Test/session.jsonl" if windows else "/tmp/session.jsonl")
+                status=bridge.launch(record,cursors=4,live=True)
+                command=proc.call_args.args[0]
+                self.assertEqual(command[-5:],["--ps-live","--record",str(record),"--cursors","4"])
+                self.assertNotIn("--photoshop",command)
+                if not windows:
+                    self.assertIn("-g",command)
+                self.assertEqual(status,"open_requested")
 
     def test_tail(self):
         """最后一行可跨任意分块边界。半行或损坏数据不能回退到上一行。"""

@@ -58,7 +58,11 @@ const Timeline = (() => {
     const elapsed = now - (prev ? log.started : now);
     const t = event.t ?? Math.max((prev?.t || 0) + (prev ? 1 : 0), elapsed);
     if (!Number.isSafeInteger(t) || t < (prev?.t || 0) || t>86400000) throw Error('相对时间须为递增的毫秒数，最长 24 小时');
-    const effect=event.effect??prev?.effect??'track';
+    // 每次上报都是该时刻已完成的整张画布，绝不对它重新做纹理拆分。
+    const layerName=clean(event.layer_name,'',100);
+    if(event.layer_name!==undefined&&(!layerName||type!=='progress'||!event.image||prev?.presentation))
+      throw Error('图层进度需要名称和本次完整画布预览');
+    const effect=layerName?'track':event.effect??prev?.effect??'track';
     if(!['track','rebuild','layers'].includes(effect))throw Error('未知的展示效果');
     const cursorCount=event.cursor_count??prev?.cursorCount;
     if(cursorCount!=null&&(!Number.isInteger(cursorCount)||cursorCount<1||cursorCount>64))throw Error('鼠标数量须为 1–64 的整数');
@@ -69,7 +73,9 @@ const Timeline = (() => {
     const previewIndex=event.image!=null?log.frames.length:prev?.previewIndex;
     const presentation=prev?.presentation??(event.presentation===true&&effect!=='track'&&!!image);
     const terminal = type==='done' || type==='error';
-    const frame = {id, type, t, terminal, effect, cursorCount, focusY, previewAt, previewIndex, presentation, highlight:event.highlight===true, preview:event.image!=null,
+    // 只保存前一条图层事件的下标，避免长任务重复复制整个图层列表。
+    const layerIndex=layerName?log.frames.length:prev?.layerIndex;
+    const frame = {id, layerName, layerIndex, previousLayer:prev?.layerIndex, type, t, terminal, effect, cursorCount, focusY, previewAt, previewIndex, presentation, highlight:!!layerName||event.highlight===true, preview:event.image!=null,
       steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
@@ -87,7 +93,7 @@ const Timeline = (() => {
     const frames = log.frames.map((frame,index) => {
       const previous = log.frames[index-1];
       if (guided&&previous) {
-        const nextPhase = frame.step !== previous.step || frame.terminal;
+        const nextPhase = !!frame.layerName || frame.step !== previous.step || frame.terminal;
         const gap = frame.t-previous.t;
         t += Math.min(3500,Math.max(nextPhase ? 1650 : 0,gap));
       }

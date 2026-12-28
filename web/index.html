@@ -20,7 +20,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 38 38" width="36" height="36" aria-hidden="true"><path fill="#b49aff" d="M2 3L26 12L15 16L11 27Z"/><path fill="#67e1ce" d="M18 19L36 25L27 28L24 36Z"/><path fill="#ff956b" d="M24 2L37 6L31 9L29 14Z"/></svg><span>CursorFlock<small lang="zh-CN">让 AI 的工作过程看得见。</small></span></div>
   <nav><button id="demo" aria-pressed="true"><i data-icon="movie"></i>流程演示</button><button id="live" aria-pressed="false"><i data-icon="signal"></i><span id="liveTab">实时任务</span></button></nav>
-  <div class="actions"><button id="guide" class="minor" aria-label="AI 提示词" title="复制提示词，发给 AI"><i class="brandStack" aria-hidden="true"><img src="brands/openai.svg" alt=""><img src="brands/claude.svg" alt=""><img src="brands/gemini.svg" alt=""></i><span>AI 提示词</span></button><button id="import" class="primary"><i data-icon="upload"></i>导入图片</button></div>
+  <div class="actions"><button id="guide" class="minor" aria-label="AI 提示词" title="复制提示词，发给 AI"><i class="brandStack" aria-hidden="true"><img src="brands/openai.svg" alt=""><img src="brands/claude.svg" alt=""><img src="brands/gemini.svg" alt=""></i><span>AI 提示词</span></button><button id="import" class="primary"><i data-icon="upload"></i>导入<span class="psdHint">PSD /</span>图片</button><button id="quitPlayer" class="minor" title="关闭 CursorFlock" aria-label="关闭 CursorFlock"><i data-icon="x"></i></button></div>
 </header>
 <main>
 <section class="workspace">
@@ -29,6 +29,8 @@
     <canvas id="screen" aria-label="鼠标群动画预览"></canvas>
     <div class="tag" id="tag"><b></b><span>模拟演示</span></div>
     <div class="tools">
+      <button id="psWatch" class="textTool" hidden title="切到 PS 后只读跟随活动图层，点击 × 停止">PS 跟随</button>
+      <button id="psLink" class="textTool" hidden title="在 Photoshop 打开的原稿旁新建演示文档，按原始图层搭建">PS 回放</button>
       <button id="overlay" class="textTool" hidden title="在其他软件的画布上展示，可穿透点击">悬浮展示</button>
       <button id="longSample" class="textTool" title="播放内置的商品详情长图">长图示例</button>
       <button id="follow" class="textTool" hidden aria-pressed="true" title="切换跟随指针和整图视图">查看全图</button>
@@ -43,7 +45,7 @@
       <div class="center"><button class="primary" id="choose">连接任务文件</button><button class="secondary" id="vision" hidden>本机 AI 识别</button></div>
       <button class="minor" id="how">怎么让 AI 边做边展示？</button>
     </div>
-    <div id="drop" hidden>松开以导入图片或任务记录</div>
+    <div id="drop" hidden>松开以导入 PSD、图片或任务记录</div>
   </div>
   <div class="transport" id="bar">
     <button class="play" id="play" title="播放 / 暂停 (空格)"><i data-icon="play"></i></button>
@@ -66,7 +68,7 @@
     <div class="headline"><h1 id="title">群鼠重建</h1><output id="percent"></output></div>
     <div class="meter"><div id="progress"></div></div>
     <div id="steps"></div>
-    <section id="layerStack" hidden aria-label="模拟图层">
+    <section id="layerStack" hidden aria-label="图层">
       <div class="headline"><h2>图层</h2><span id="layerCount"></span></div>
       <div id="layerList"></div>
       <div class="baseLayer"><i data-icon="lock"></i>空白画布<span>已锁定</span></div>
@@ -111,13 +113,13 @@
   <p class="intro">选一个场景，发给已连接 CursorFlock 的 AI。</p>
   <div class="guideNav" role="group" aria-label="选择提示词">
     <button aria-pressed="true" data-panel="images">发图演示</button>
-    <button aria-pressed="false" data-panel="agents">一句话做图</button>
-    <button aria-pressed="false" data-panel="floating">PS 悬浮</button>
+    <button aria-pressed="false" data-panel="agents">制作 PSD</button>
+    <button aria-pressed="false" data-panel="floating">PS 跟随</button>
   </div>
   <div class="promptBox" aria-live="polite">
-    <section id="images"><p class="promptText">用 CursorFlock 从空白开始演示这张图。让 40 个鼠标边框选边生成图层，长图自动向下滚动。直接播放，给我回放文件。</p><p class="promptHint">把图片和这句话一起发给 AI。</p></section>
-    <section id="agents" hidden><p class="promptText">帮我做一张橙子汽水海报，标题是「一口鲜橙」，画面要有橙片和冰块。用 CursorFlock 展示制作进度，最后给我成图和回放文件。</p><p class="promptHint">不用传图。可以把海报主题换成你想做的内容。</p></section>
-    <section id="floating" hidden><p class="promptText">用 CursorFlock 在 Photoshop 上悬浮演示这张图。隐藏播放器外框，让 40 个鼠标从空白逐层搭建，保留原文档。</p><p class="promptHint">附图发送。弹出设置条后切到 PS，选「鼠标和素材」，拖出展示范围。</p></section>
+    <section id="images"><p class="promptText">用 CursorFlock 从空白开始演示这张图。让 40 个鼠标边框选边生成图层，长图自动向下滚动。直接播放，给我回放文件。</p><p class="promptHint">普通图片按区域模拟。要看真实图层，请直接拖入 PSD 原件。</p></section>
+    <section id="agents" hidden><p class="promptText">帮我做一张可编辑的 PSD 海报，背景、商品、标题分层。每做好一层就把层名和当前画布发给 CursorFlock 展示。最后检查分层，给我 PSD、成图和回放。只有最终 PSD 时，直接按原图层演示。</p><p class="promptHint">需 AI 能制作 PSD 并调用本地工具。只有 PSD 也可以直接拖入。</p></section>
+    <section id="floating" hidden><p class="promptText">连接 Photoshop，参考这张图制作可编辑的分层详情页，标题和正文保留文字图层。制作时用 CursorFlock 悬浮跟随当前图层，每个元素一个鼠标，结束后关闭展示并交付 PSD。</p><p class="promptHint">需 AI 能操作本机 PS 并调用 MCP。也可手动点「PS 跟随」。已有 PSD 选「PS 回放」。</p></section>
     <div class="guideButtons">
       <button id="tryLong" class="minor">先看示例</button>
       <button id="copyPrompt" class="primary"><i data-icon="copy"></i><span aria-live="polite">复制提示词</span></button>
@@ -157,8 +159,8 @@
   </div>
   <p class="credit">图标来自 Lobe Icons，仅作工具举例。实时进度由已连接的 AI 提供。</p>
 </dialog>
-<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" id="imagefile" hidden>
+<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd" id="imagefile" hidden>
 <input type="file" id="logfile" accept=".jsonl,.ndjson,.flock" hidden>
 <div id="toast" role="status" hidden></div>
-<script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="app.js"></script>
+<script src="vendor/psd-reader.js"></script><script src="psd.js"></script><script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="photoshop.js"></script><script src="app.js"></script>
 </body></html>

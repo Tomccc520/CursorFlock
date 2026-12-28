@@ -20,6 +20,7 @@ compile_swift Tools/Icon.swift -o .build/icon
 [[ -f "$app/Contents/Resources/Flock.icns" && "$app/Contents/Resources/Flock.icns" -nt Tools/Icon.swift ]] || iconutil -c icns .build/Flock.iconset -o "$app/Contents/Resources/Flock.icns"
 compile_swift -O Sources/*.swift -o "$app/Contents/MacOS/CursorFlock"
 cp Resources/Info.plist "$app/Contents/"
+cp Resources/Photoshop.{jsx,applescript} "$app/Contents/Resources/"
 cp -R web/. "$app/Contents/Resources/web/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"

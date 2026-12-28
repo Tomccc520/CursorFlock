@@ -221,12 +221,14 @@ class ScrollRenderer {
     const d=view.d||1;
     for(let i=first;i<end;i++){
       const job=jobs[i];
-      if(q<=job.start)break;
+      // PSD 在松开鼠标的同一帧整层出现，画布、小地图、图层列表共用结束边界。
+      if(q<=job.start||job.psd&&q<job.end)break;
       if(hidden.has(job.id))continue;
       const [l,t,bw,bh]=LayerPass.rect(job,view,top);
       if(t>=y+h||t+bh<=y)continue;
       const f=LayerPass.reveal(job,q);
       c.save();
+      if(job.psd)c.globalAlpha*=job.alpha;
       if(f<1){
         c.beginPath();c.rect(l,t,bw*f,bh*f);c.clip();
       }
@@ -266,7 +268,7 @@ class ScrollRenderer {
     const spec=this.spec,f=ScrollStory.frame(spec,progress),q=progress*spec.count;
     const jobs=this.layerJobs(),done=LayerPass.completed(jobs,q),panel=this.p.panel;
     panel.update(this.image,jobs,done,spec.count);
-    const p=this.p,c=p.c,top=f.top;
+    const p=this.p,c=p.c,top=this.image.psd?LayerPass.camera(jobs,q,spec):f.top;
     if(this.key!=='layers'){
       p.paper.c.clearRect(0,0,p.w,p.h);this.key='layers';
     }
@@ -288,10 +290,14 @@ class ScrollRenderer {
     c.restore();
     const size=p.pointerScale(config,k)*clamp(1.07-Math.sqrt(this.count)*.054,.57,1);
     const slots=LayerPass.targets(jobs,q,this.count),older=config.trails&&LayerPass.targets(jobs,q-.017,this.count);
-    const list=[],oldTop=config.trails?ScrollStory.frame(spec,(q-.017)/spec.count).top:0;
+    const list=[],oldTop=!config.trails?0:this.image.psd?LayerPass.camera(jobs,q-.017,spec):ScrollStory.frame(spec,(q-.017)/spec.count).top;
     c.save();c.globalAlpha=1-Swarm.ease((q-spec.count+.13)/.105);
-    for(let i=0;i<(config.visible??this.count);i++){
+    // PSD 只为正在生成的真实图层绘制一根指针，普通图片保留分区特效。
+    const limit=this.image.psd?slots.length:(config.visible??this.count);
+    for(let i=0;i<limit;i++){
       const a=this.layerPoint(i,q,top,slots);
+      if(this.image.psd&&(!a.pick||list.some(b=>Math.hypot(b.x-a.x,b.y-a.y)<20)))continue;
+      a.slot=i;
       if(config.trails){
         const old=this.layerPoint(i,q-.017,oldTop,older);
         p.trail(a.x,a.y,old.x,old.y,tones[i],size);
@@ -305,13 +311,13 @@ class ScrollRenderer {
     }
     for(let i=list.length-1;i>=0;i--){
       const a=list[i];
-      p.cursor(a.x,a.y,tones[i],size*(a.pick?1.22:.9));
+      p.cursor(a.x,a.y,tones[a.slot],size*(a.pick?1.22:.9));
     }
     if(config.labels)for(let i=0;i<list.length;i++){
       const a=list[i];
       if(a.pick){
-        const name='Agent '+String(i+1).padStart(2,'0');
-        p.label(a.x,a.y,p.overlay==='pointers'?name:name+' · '+a.pick.label,tones[i],Math.min(.94,k));
+        const name='Agent '+String(a.slot+1).padStart(2,'0');
+        p.label(a.x,a.y,p.overlay==='pointers'?name:name+' · '+a.pick.label,tones[a.slot],Math.min(.94,k));
       }
     }
     c.restore();

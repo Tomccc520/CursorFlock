@@ -49,6 +49,38 @@ try {
   await invoke(a,'flock_rebuild',{image_path,effect:'track'},true);
   await invoke(a,'flock_rebuild',{image_path,cursor_count:65},true);
   await invoke(a,'flock_rebuild',{image_path:resolve('README.md')},true);
+  // 真实 PSD 路径不产生含隐藏图层的记录，实时预览按层名强制走跟随模式。
+  const psd=await invoke(a,'flock_rebuild',{image_path:resolve('Tests/fixtures/test.psd'),cursor_count:40});
+  assert.equal(psd.effect,'psd_layers');
+  assert.equal(psd.player,'not_opened');
+  assert.ok(!psd.record&&!psd.task_id);
+  const linked=await invoke(a,'flock_rebuild',{image_path:psd.source,photoshop:true});
+  assert.equal(linked.effect,'photoshop');
+  assert.equal(linked.cursor_count,4);
+  assert.equal(linked.player,'not_opened');
+  await invoke(a,'flock_rebuild',{image_path,photoshop:true},true);
+  // 只读跟随不需要图片或坐标。无桌面窗口时不误报 PS 已连接。
+  const watch={title:'只读 PS 跟随',steps:['制作'],photoshop_live:true};
+  for(const conflict of [{overlay:true},{effect:'layers'},{open_player:false}]){
+    await invoke(a,'flock_start',{...watch,...conflict},true);
+  }
+  const live=await invoke(a,'flock_start',watch);
+  assert.equal(live.player,'record_only');
+  assert.equal(live.photoshop_live,true);
+  await invoke(b,'flock_update',{task_id:live.task_id,step:0,message:'商品图层'});
+  await invoke(a,'flock_finish',{task_id:live.task_id,outcome:'done',message:'完成'});
+  const phases=timeline.read(await readFile(live.record,'utf8')).frames;
+  assert.deepEqual(phases.map(x=>x.type),['start','progress','done']);
+  assert.ok(phases.every(x=>!x.preview&&x.effect==='track'));
+  const project=await invoke(a,'flock_start',{title:'分层海报',steps:['排版'],effect:'rebuild'});
+  const layer={task_id:project.task_id,step:0,message:'已放入商品',layer_name:'商品'};
+  await invoke(a,'flock_update',layer,true);
+  await invoke(a,'flock_update',{...layer,image_path});
+  await invoke(a,'flock_finish',{task_id:project.task_id,outcome:'done',message:'已验证'});
+  const record=timeline.read(await readFile(project.record,'utf8'));
+  assert.equal(record.frames[1].layerName,'商品');
+  assert.equal(record.frames.at(-1).effect,'track');
+  assert.equal(timeline.canBuild(record.frames.at(-1)),false);
   const work=await invoke(a,'flock_start',{title:'新预览',overlay:true,steps:['绘制'],effect:'rebuild',cursor_count:40});
   const params={task_id:work.task_id,step:0,message:'排版'};
   const agents=Array.from({length:64},(_,i)=>({id:String(i),x:i/64,y:.5,label:'块'+i}));

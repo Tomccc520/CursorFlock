@@ -55,31 +55,34 @@ def tool(name, description, required, **fields):
 
 
 COUNT={"type":"integer","minimum":1,"maximum":64,
-       "description":"画面中的指针总数，默认 24。用户想要密集效果时推荐 40 或 64。只改变视觉表现，不代表真实 AI 数量。"}
+       "description":"画面中的指针总数，默认 24。用户想要密集效果时推荐 40 或 64。仅控制视觉效果。PS 跟随和回放只作为上限，单个元素只显示一个指针。"}
 EFFECT={"type":"string","enum":["track","rebuild","layers"],
         "description":"layers 框选元素并逐个显示模拟图层。track 跟随实际定位。rebuild 在每张新预览到达时从空白重建，真实 agents 优先。无图时仅展示状态。"}
 OVERLAY={"type":"boolean","default":False,
          "description":"用户明确希望在 PS、Illustrator 等软件上悬浮展示时启用。Windows 和 Mac 端由用户框选范围，不操作目标软件。"}
 TOOLS = [
-    tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。要群鼠重建时选 effect=rebuild 和 cursor_count，后续仅上报真实节点。已有成图单独演示用 flock_rebuild。",
+    tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。在 PS 桌面版边制作边展示时，先激活目标文档，传 photoshop_live=true。仅读取当前层位置，不用截图或坐标，结束必须 flock_finish。其他制作工具可用 track 上报预览。要群鼠重建时选 effect=rebuild 和 cursor_count，后续仅上报真实节点。已有成图单独演示用 flock_rebuild。",
          ["title", "steps"], title={"type": "string", "minLength": 1, "maxLength": 50},
          steps={"type": "array", "minItems": 1, "maxItems": 24, "items": {"type": "string", "minLength": 1, "maxLength": 24}},
          effect=EFFECT, cursor_count=COUNT,
+         photoshop_live={"type":"boolean","default":False,"description":"在前台 PS 中只读跟随首个活动文档。仅在用户要求展示时启用，不能与普通悬浮、图片重建或静默记录混用。"},
          overlay=OVERLAY, open_player={"type": "boolean", "default": True, "description":"关闭后只记日志，不打开窗口"}, **VISUAL),
     tool("flock_update", "穿插上报真实里程碑，立即返回。没有实测进度就省略 progress。无需等待动画。",
          ["task_id", "step", "message"], task_id=TASK_ID,
          step={"type": "integer", "minimum": 0, "maximum": 23, "description":"从零开始的阶段序号"},
          message=MESSAGE, progress={"type":"number","minimum":0,"maximum":100},
          cursor_count=COUNT, effect=EFFECT,
+         layer_name={"type":"string","minLength":1,"maxLength":100,"description":"已完成的真实图层名。与当前完整画布预览 image_path 一起传，自动按 track 展示，选区可传 agents。"},
          highlight={"type":"boolean","description":"值得在精华回放中优先保留的成果"}, **VISUAL),
     tool("flock_finish", "完成或失败时结束本机记录。保留回放，不结束其他程序。", ["task_id","outcome","message"],
          task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, effect=EFFECT, cursor_count=COUNT, **VISUAL),
     tool("flock_status", "以已知 task_id 查看记录的阶段与终态，供中断后继续。不会查询生成服务。", ["task_id"], task_id=TASK_ID),
     tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID, overlay=OVERLAY),
-    tool("flock_rebuild", "用户发图要演示时直接使用可读取的本机图片。边框选边生成图层用 effect=layers，PS 悬浮加 overlay=true。单次播放并返回回放路径。默认 24 个指针。长图自动分屏向下滚动，分工与收尾都由播放器完成。无需 start/update/finish，不会生成或修改原图。",
-         ["image_path"], image_path=VISUAL["image_path"], cursor_count=COUNT,
+    tool("flock_rebuild", "用户要求在 Photoshop 里展示 PSD 时传 photoshop=true 和 .psd 原件，在 PS 新文档中实际逐层复制，原件不保存。普通 PSD 逐层演示必须传本机 .psd 原件，自动按可见层堆叠顺序播放，不生成记录，返回打开请求。普通成图用 rebuild 分块或 layers 模拟选区，返回回放路径。PS 悬浮加 overlay=true。",
+         ["image_path"], image_path={**VISUAL["image_path"],"description":"经授权的本机绝对路径。RGB 8 位 PSD 最多 32 MB，仅本机打开。PNG、JPEG、WebP 最多 8 MB，写入回放。"}, cursor_count=COUNT,
          effect={**EFFECT,"enum":["rebuild","layers"],"description":"rebuild 逐块重建。layers 在原图框选并生成模拟图层列表，长图会边滚动边框选。"},
-         overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时只保存演示记录"})
+         photoshop={"type":"boolean","default":False,"description":"仅在明确要求 PS 内展示分层 PSD 时启用。自动启动 Photoshop 并新建演示文档，多组指针按画布位置自动对齐。"},
+         overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 仅校验文件头"})
 ]
 SCHEMAS = {item["name"]:item["inputSchema"] for item in TOOLS}
 
@@ -181,6 +184,10 @@ def visuals(args):
     for key in ("cursor_count","effect","focus_y"):
         if key in args:
             data[key]=args[key]
+    if "layer_name" in args:
+        if "image_path" not in args:
+            raise ValueError("上报图层时请同时提供当前完整画布预览 image_path")
+        data.update(layer_name=args["layer_name"],effect="track",highlight=True)
     return data
 
 
@@ -208,7 +215,7 @@ def latest(fp):
     return json.loads(line.decode("utf-8"))
 
 
-def launch(path, overlay=False):
+def launch(path, overlay=False, cursors=None, photoshop=False, live=False):
     """通过 Launch Services 投递文件，不等任务或播放器结束。"""
     if sys.platform not in ("darwin","win32") or os.environ.get("CURSORFLOCK_NO_OPEN")=="1":
         return "record_only"
@@ -226,11 +233,41 @@ def launch(path, overlay=False):
                  if overlay else ["/usr/bin/open","-a",str(app),str(path)])
         if WINDOWS:
             command=[str(app)]+(["--overlay"] if overlay else [])+["--record",str(path)]
+        if live:
+            command=([str(app)] if WINDOWS else ["/usr/bin/open","-g","-n",str(app),"--args"])
+            command+=["--ps-live","--record",str(path),"--cursors",str(cursors)]
+        elif cursors is not None:
+            # PSD 只向本机播放器传文件路径，不复制原稿、隐藏图层或元数据到记录。
+            option=["--photoshop"] if photoshop else ["--overlay"] if overlay else []
+            command=([str(app)] if WINDOWS else ["/usr/bin/open","-n",str(app),"--args"])
+            command+=option+["--record",str(path),"--cursors",str(cursors)]
         subprocess.Popen(command,start_new_session=not WINDOWS,
                          stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "open_requested"
     except OSError:
         return "open_failed"
+
+
+def present_psd(args):
+    """只检查文件头和尺寸。图层是否可展示由播放器在本机解析后判断。"""
+    path=Path(args["image_path"])
+    if not path.is_absolute():
+        raise ValueError("PSD 需要本机绝对路径")
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        attr=os.fstat(fp.fileno())
+        if not stat.S_ISREG(attr.st_mode) or attr.st_size>32*1024*1024:
+            raise ValueError("请选择 32 MB 内的本地 PSD 文件")
+        header=fp.read(26)
+    if len(header)!=26 or header[:6]!=b"8BPS\x00\x01" or header[22:]!=b"\x00\x08\x00\x03":
+        raise ValueError("请提供 RGB 8 位 PSD 文件")
+    pixels=int.from_bytes(header[14:18],"big")*int.from_bytes(header[18:22],"big")
+    if not 0<pixels<=64000000:
+        raise ValueError("PSD 画布尺寸无效或超过 6400 万像素")
+    photoshop=args.get("photoshop",False)
+    count=args.get("cursor_count",4 if photoshop else 24)
+    status=launch(path,args.get("overlay",False),count,photoshop) if args.get("open_player",True) else "not_opened"
+    return {"source":str(path),"presentation":True,"effect":"photoshop" if photoshop else "psd_layers","cursor_count":count,
+            "player":"not_opened" if status=="record_only" else status,"validation":"header_only"}
 
 
 def invoke(name,args):
@@ -240,8 +277,17 @@ def invoke(name,args):
     validate(args,SCHEMAS[name])
     presentation=name=="flock_rebuild"
     start=name=="flock_start" or presentation
+    if presentation and Path(args["image_path"]).suffix.lower()==".psd":
+        return present_psd(args)
+    if args.get("photoshop"):
+        raise ValueError("PS 联动需要真实 .psd 原件，合成图片只能用于普通演示")
     if presentation:
         args={**args,"title":"群鼠重建","steps":["展示原图"],"effect":args.get("effect","rebuild"),"cursor_count":args.get("cursor_count",24)}
+    live=args.get("photoshop_live",False)
+    if live:
+        if args.get("overlay") or not args.get("open_player",True) or args.get("effect","track")!="track":
+            raise ValueError("PS 实时跟随须打开桌面版，不能与普通悬浮或重建模式混用")
+        args={**args,"effect":"track","cursor_count":args.get("cursor_count",4)}
     task=uuid4().hex if start else args["task_id"]
     visual=visuals(args)
     path=HOME/(task+".jsonl")
@@ -310,7 +356,9 @@ def invoke(name,args):
         result.update(presentation=True,cursor_count=args["cursor_count"])
     if name in ("flock_start","flock_open","flock_finish","flock_status","flock_rebuild"):
         result["record"]=str(path)
-    if name=="flock_open" or (start and args.get("open_player",True)):
+    if live:
+        result.update(photoshop_live=True,player=launch(path,cursors=args["cursor_count"],live=True))
+    elif name=="flock_open" or (start and args.get("open_player",True)):
         result["player"]=launch(path,args.get("overlay",False))
     return result
 
