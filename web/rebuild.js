@@ -63,7 +63,7 @@ class Rebuild {
     c.restore();
   }
   /** 保留已经完成的连续图层。前后拖动时间轴时按同一顺序重新合成。 */
-  paint(overlay,t,light){
+  paint(overlay,t,light,transparent=false){
     if(!this.image)return;
     const jobs=this.plan?.jobs,done=t==null||t>=.865;
     let n=0;
@@ -74,8 +74,10 @@ class Rebuild {
       this.key=key;c.clearRect(0,0,this.canvas.width,this.canvas.height);
       if(done)c.drawImage(this.base,this.x,this.y,this.w,this.h);
       else{
-        c.fillStyle=light?'#fff':'#202127';c.fillRect(this.x,this.y,this.w,this.h);
-        c.strokeStyle=light?'#969ba8':'#50535f';c.lineWidth=1;c.strokeRect(this.x,this.y,this.w,this.h);
+        if(!transparent){
+          c.fillStyle=light?'#fff':'#202127';c.fillRect(this.x,this.y,this.w,this.h);
+          c.strokeStyle=light?'#969ba8':'#50535f';c.lineWidth=1;c.strokeRect(this.x,this.y,this.w,this.h);
+        }
         for(let i=0;i<n;i++)this.put(c,jobs[i],1);
       }
     }

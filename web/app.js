@@ -8,6 +8,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+  globe:'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M2 12h20M12 2c-5 5-5 15 0 20c5-5 5-15 0-20',
+  external:'M5 19L19 5M6 5H19V18',
+  copy:'M9 9H21V21H9Z M15 6V3H3V15H6',
   movie:'M3 4H21V20H3Z M3 9H21 M7 4L10 9 M14 4L17 9 M10 12L14 14.5L10 17Z',
   signal:'M8 8Q4 12 8 16 M16 8Q20 12 16 16 M5 5Q-1 12 5 19 M19 5Q25 12 19 19 M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
   code:'M7 7L2 12L7 17 M17 7L22 12L17 17 M14 4L10 20',
@@ -22,15 +25,57 @@ const icons={
 function icon(key,size=17){return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(['play','pause'].includes(key)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[key]+'"/></svg>';}
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 const mac=window.webkit?.messageHandlers?.flock;
+const win=window.chrome?.webview;
+const native=mac||win;
+const windows=!!win||/Win/.test(navigator.platform);
+
+// 桌面应用只向宿主发送固定入口标识，浏览器直接使用新标签页链接。
+if(native)for(const link of document.querySelectorAll('a[data-project]')){
+  link.addEventListener('click',event=>{
+    event.preventDefault();
+    native.postMessage({action:'projectLink',id:link.dataset.project});
+  });
+}
+$('overlay').hidden=!native;
+$('overlay').onclick=()=>native?.postMessage({action:'overlay'});
 const screenPainter=new Painter($('screen'));
 const sample=makePoster();
-const config={count:Swarm.defaults,labels:true,boxes:true,trails:true};
+const config={follow:true,count:Swarm.defaults,pointerSize:Swarm.defaultSize,labels:true,boxes:true,trails:true};
 let source={img:sample,name:'Fresh Orange.png',boxes:regions(sample,true)};
 let mode='demo',playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,ms=0,duration=Swarm.duration;
 let log=Timeline.create(),lastTick=performance.now(),lastChange=lastTick,recordedImage,loadedURL,loadSerial=0;
 let toastTimer,oldKey='',serial=0,dirty=true,lastPercent='',nativeWatching=false,raf,watch,selectedImage=false;
 let autoAgents=true,lastUI=-Infinity,liveBuildAt=0;
-let effect='rebuild';
+let effect='rebuild',longSample,priorSource,chosenEffect;
+let lastScrollImage=null,story=null;
+/** 图片尺寸确定后复用分屏路径，以图像比例控制时长。 */
+function layoutFor(img){
+  if(lastScrollImage!==img){lastScrollImage=img;story=ScrollStory.layout(img);}
+  return story;
+}
+/** 单图演示逐屏展开。真实工作流随时可被下一张预览打断。 */
+function previewSpan(frame,layout){
+  if(!layout)return frame?.presentation?(frame.effect==='layers'?20000:Swarm.duration):6000;
+  return frame?.presentation?layout.duration:Math.min(layout.duration,18000);
+}
+/** 仅为最后一幅重建预览留足展示时间。精华时长与原始进度不变。 */
+function adjustReview(){
+  if(mode!=='review'||Timeline.isDigest(pace))return;
+  const last=reel.frames.at(-1);
+  if(!Timeline.canBuild(last)||last.image!==loadedURL||!recordedImage)return;
+  const span=previewSpan(last,layoutFor(recordedImage));
+  duration=Math.max(reel.duration,last.previewAt+span);
+  $('end').textContent=stamp(duration);
+}
+/** 根据用户选择显示长图演示或普通海报步骤。 */
+function showDemo(img,layers=effect==='layers'){
+  const layout=layoutFor(img);
+  if(layers){
+    const f=layout?ScrollStory.panel(layout,ms/duration):Timeline.demo(20000*ms/duration);
+    return {...f,title:layout?'长图分层':'图片分层',message:layout?'第 '+(f.step+1)+' / '+layout.count+' 屏 · 边滚动边生成图层':'点击图层定位，点击眼睛预览隐藏区域'};
+  }
+  return layout?ScrollStory.panel(layout,ms/duration):Timeline.rebuildDemo(ms);
+}
 let reel={frames:[]},snapshot={frames:[]},pace='real',demoCount=Swarm.defaults;
 let reportedAt=0,elapsedAtUpdate=0;
 /** 显示短暂的操作反馈。 */
@@ -41,7 +86,7 @@ function fileInfo(img,name){
   document.querySelector('.file').hidden=!img;
 }
 /** 记录和演示的状态来源完全分离。 */
-function current(){return mode==='demo'?(effect==='rebuild'?Timeline.rebuildDemo(ms):Timeline.demo(ms)):mode==='live'?log.frames.at(-1):Timeline.at(reel,ms);}
+function current(){return mode==='demo'?showDemo(source.img):mode==='live'?log.frames.at(-1):Timeline.at(reel,ms);}
 let pendingSync=false;
 /** WebKit 会暂停被遮挡窗口的动画帧，独立同步新事件和图片，避免切回时显示旧进度。 */
 function invalidate(){
@@ -71,8 +116,31 @@ function updatePreview(url){
   if(!url){fileInfo(selectedImage&&!current()?.standalone?source.img:null,source.name);return;}
   decode(url).then(img=>{
     if(key!==loadSerial)return;
-    recordedImage=img;fileInfo(img,'任务预览');invalidate();
+    recordedImage=img;adjustReview();fileInfo(img,'任务预览');invalidate();
   }).catch(e=>{if(key===loadSerial)notice(e.message);});
+}
+/** 恢复本机指针偏好，隐私模式不允许读取存储时仍可在会话内调节。 */
+function savedPointerSize(){
+  if(mac)return window.flockPointerSize;
+  try{return localStorage.getItem('cursorflock.pointerSize');}
+  catch{return Swarm.defaultSize;}
+}
+/** 只在松开滑块或按下重置时保存，不把显示偏好写入任务记录。 */
+function savePointerSize(){
+  if(mac){mac.postMessage({action:'pointerSize',value:config.pointerSize});return;}
+  try{localStorage.setItem('cursorflock.pointerSize',String(config.pointerSize));}
+  catch{ /* 本次播放继续使用当前大小。 */ }
+}
+/** 拖动中立即重绘静止帧，保持播放位置和鼠标数量。 */
+function updatePointerSize(value){
+  const size=config.pointerSize=Swarm.pointerSize(value);
+  const input=$('pointerSize');
+  input.value=size;
+  input.style.setProperty('--at',(size-Number(input.min))*100/(input.max-input.min)+'%');
+  input.setAttribute('aria-valuetext',size+'%');
+  $('pointerValue').textContent=size+'%';
+  $('resetSize').disabled=size===Swarm.defaultSize;
+  invalidate();
 }
 /** 更新协作指针的颜色和可见数量上限。 */
 function updateCount(n){
@@ -111,14 +179,14 @@ function setPlaying(on){
   lastTick=performance.now();invalidate();
 }
 /** 跳转到演示或记录的指定位置。 */
-function seekTo(t){ms=clamp(t,0,duration);lastTick=performance.now();invalidate();}
+function seekTo(t){screenPainter.panel.selected=null;ms=clamp(t,0,duration);lastTick=performance.now();invalidate();}
 /** 回放使用独立快照。后台追加事件时，正在查看的进度条不会抖动。 */
 function review(nextPace=Timeline.defaultPace(log)){
   if(!log.frames.length)return;
   snapshot={frames:log.frames.slice()};
   pace=nextPace;
   reel=Timeline.reelFor(snapshot,pace);
-  mode='review';duration=reel.duration;
+  mode='review';duration=reel.duration;adjustReview();
   seekTo(0);setPlaying(true);updateMode();
 }
 /** 切换节奏时定位到最近的已发生节点，保留暂停状态，不跳至未来的成果。 */
@@ -129,7 +197,7 @@ function changePace(){
   const ratio=clamp((ms-old.t)/Math.max(1,end-old.t),0,1);
   pace=$('pace').value;
   reel=Timeline.reelFor(snapshot,pace);
-  duration=reel.duration;
+  duration=reel.duration;adjustReview();
   let j=0;
   while(j+1<reel.frames.length&&reel.frames[j+1].sourceIndex<=old.sourceIndex)j++;
   const from=reel.frames[j],to=reel.frames[j+1]?.t??duration;
@@ -149,7 +217,8 @@ function updateMode(){
   $('vision').hidden=!mac;$('end').textContent=stamp(duration);
   $('summary').textContent=idle?'等待开始事件':log.frames.length+' 条记录';
   $('privacy').textContent=current()?.presentation?'成图演示 · 原图未修改':demo?'本机演示 · 不生成 PSD':live?'进度由任务提供':Timeline.isDigest(pace)?'精华回放 · 原记录已保留':pace==='guide'?'讲解节奏 · 已调整停留时长':'回放使用记录时间';
-  $('effect').hidden=!demo;
+  $('effect').hidden=!demo;$('longSample').hidden=!demo;
+  $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
   $('import').title=demo?'导入图片':'导入图片并切换到流程演示';
@@ -162,12 +231,12 @@ function updateMode(){
 /** 停止读取本地文件，不会终止外部生成任务。 */
 function disconnect(){
   serial++;clearInterval(watch);
-  if(nativeWatching)mac?.postMessage({action:'stop'});
+  if(nativeWatching)native?.postMessage({action:'stop'});
   nativeWatching=false;
 }
 /** 切回演示不丢失刚才导入的原图。 */
 function demo(){
-  mode='demo';duration=effect==='rebuild'?Swarm.duration:20000;reel={frames:[]};autoAgents=true;
+  mode='demo';duration=layoutFor(source.img)?.duration??(effect==='rebuild'?Swarm.duration:20000);reel={frames:[]};autoAgents=true;
   updatePreview(undefined);seekTo(0);setPlaying(true);updateMode();
 }
 /** 等待外部任务；进入该状态不会创建演示事件。 */
@@ -186,7 +255,7 @@ function sidebar(f){
   if(oldKey!==key){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
-    $('tag').lastElementChild.textContent=isDemo?(effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?'成图重建 · 演示':replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    $('tag').lastElementChild.textContent=isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
     for(const [i,s] of (f?.steps || []).entries()){
       const b=document.createElement('button'),em=document.createElement('em'),span=document.createElement('span');
       const done=f.type==='done'||i<f.step;
@@ -196,6 +265,8 @@ function sidebar(f){
       const target=isDemo||f.presentation?i*duration/f.steps.length:reel.frames.find(frame=>frame.step===i)?.t;
       b.disabled=mode==='live'||target==null;b.onclick=()=>seekTo(target);$('steps').append(b);
     }
+    const active=$('steps').children[f?.step??0];
+    if(active&&!$('steps').hidden&&f.steps.length>5)$('steps').scrollTop=Math.max(0,(f.step-2)*active.offsetHeight);
   }
   const p=f?.progress;
   const pc=p==null?(f?'处理中':'—'):f?.type!=='done'&&p===100?'收尾中':Math.floor(p)+'%';
@@ -214,7 +285,13 @@ function desiredCount(frame){
 }
 /** 面板和预览解码由任务事件驱动，画布按屏幕刷新率绘制。 */
 function syncPanel(f){
-  sidebar(mode==='review'&&f?.presentation?{...Timeline.rebuildDemo(ms),presentation:true}:f);
+  const layers=mode==='demo'?effect==='layers':f?.effect==='layers'&&Timeline.canBuild(f);
+  $('steps').hidden=layers;$('layerStack').hidden=!layers;
+  sidebar(mode==='review'&&f?.presentation?{...showDemo(recordedImage,layers),effect:f.effect,presentation:true}:f);
+  const img=mode==='demo'?source.img:f?.image?recordedImage:selectedImage&&!f?.standalone?source.img:null;
+  const canFollow=layoutFor(img)&&(mode==='demo'?true:Timeline.canBuild(f)||f?.agents.length||f?.focusY!=null);
+  $('follow').hidden=!canFollow;
+  if(mode==='demo'&&canFollow&&!priorSource)$('longSample').hidden=true;
   const hint=$('agentHint');
   hint.hidden=mode==='demo'||!f||f.presentation;
   if(mode==='demo')return;
@@ -223,7 +300,7 @@ function syncPanel(f){
   if(hint.hidden)return;
   const real=f.agents.length;
   const desc=real?('实际定位 '+Math.min(config.count,real)+' / '+real+(config.count>real?' · 其余指针辅助展示':'')):
-    (Timeline.canBuild(f)?'图片重建为演示 · 进度由任务提供':'指针仅展示状态 · 暂无定位');
+    (f.focusY!=null?'长图跟随 · 工作位置 '+Math.round(f.focusY*100)+'%':Timeline.canBuild(f)?'图片重建为演示 · 进度由任务提供':'指针仅展示状态 · 暂无定位');
   if(hint.textContent!==desc)hint.textContent=desc;
 }
 /** 根据系统刷新节拍绘制，每个回调至多绘制一次。面板文字与滑条单独限频。 */
@@ -249,11 +326,19 @@ function tick(now){
   const delta=liveMode?now-lastChange:ms-(f?.t||0);
   const motionClock=liveMode?(f?.terminal?lastChange:now):ms;
   const buildNow=liveMode?(f?.previewAt??0)+Math.max(0,now-liveBuildAt):ms;
-  const rebuild=demoMode?(effect==='rebuild'?ms/duration:null):Timeline.buildTime(f,buildNow,liveMode?Infinity:duration);
-  screenPainter.draw({image,ms,rebuild,frame:f,config,demo:demoMode,boxes:source.boxes,clock:motionClock,
+  const rebuild=demoMode?ms/duration:Timeline.buildTime(f,buildNow,liveMode?Infinity:duration,previewSpan(f,layoutFor(image)));
+  const layers=demoMode?effect==='layers':f?.effect==='layers'&&rebuild!=null;
+  if(playing&&screenPainter.panel.selected)screenPainter.panel.selected=null;
+  screenPainter.draw({image,ms,rebuild,layers,frame:f,config,demo:demoMode,boxes:source.boxes,clock:motionClock,
     previous:(liveMode?log:reel).frames[idx-1],lerp:delta/380,focus:document.body.classList.contains('focus')});
   const assembling=rebuild!=null&&rebuild<1;
   if((playing||liveMode&&f&&(assembling||delta<(f.terminal?650:10000)))&&!raf)raf=requestAnimationFrame(tick);
+}
+/** 首次导入长图优先显示分层，用户手选效果后保留选择。 */
+function setSource(img,name){
+  priorSource=null;source={img,name,boxes:regions(img)};selectedImage=true;
+  effect=chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
+  $('effect').value=effect;setFollow(true);
 }
 /** 导入本地图片，不发送到远端。 */
 async function importImage(file){
@@ -261,7 +346,7 @@ async function importImage(file){
   if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||file.size>32*1024*1024)throw Error('请选择 32 MB 内的 JPG、PNG、WebP 或 GIF');
   const url=URL.createObjectURL(file);
   try{
-    const img=await decode(url);source={img,name:file.name,boxes:regions(img)};selectedImage=true;
+    const img=await decode(url);setSource(img,file.name);
     demo();
   }finally{URL.revokeObjectURL(url);}
 }
@@ -326,12 +411,12 @@ async function watchFile(handle){
 /** 选择本地事件流，兼容不支持持续文件访问的浏览器。 */
 async function choose(){
   $('help').close();
-  if(mac){mac.postMessage({action:'open'});return;}
+  if(native){native.postMessage({action:'open'});return;}
   if(window.showOpenFilePicker){
     try{const [handle]=await showOpenFilePicker({types:[{description:'任务记录',accept:{'application/json':['.jsonl','.ndjson','.flock']}}]});await watchFile(handle);return;}
     catch(e){if(e.name==='AbortError')return;}
   }
-  notice('此浏览器支持导入回放，持续跟随请使用 Mac 版或 Chrome');$('logfile').click();
+  notice('此浏览器支持导入回放，持续跟随请使用桌面版或 Chrome');$('logfile').click();
 }
 /** 明确告知用户连接中断，不伪造结束事件。 */
 function fail(message){
@@ -346,6 +431,18 @@ function analyze(){
 }
 /** 原生端只传递经过本地读取的字符串，不执行文件中的代码。 */
 window.Flock={
+  /** 复用实时任务和回放。只在进入演示时从头播放，退出后恢复原有布局。 */
+  overlay(style){
+    screenPainter.overlay=style;
+    document.body.classList.toggle('overlay',!!style);
+    document.body.classList.toggle('pointers',style==='pointers');
+    screenPainter.resize();
+    screenPainter.column.reset();
+    screenPainter.paper.prepare(null);
+    screenPainter.c.clearRect(0,0,screenPainter.w,screenPainter.h);
+    if(style&&mode!=='live'){seekTo(0);setPlaying(true);}
+    invalidate();
+  },
   receive(text,reset=false,replay=false){
     try{
       if(reset){nativeWatching=false;disconnect();nativeWatching=true;}
@@ -356,7 +453,7 @@ window.Flock={
   fail,
   openImage(data,name,runVision=false){
     decode(data).then(img=>{
-      source={img,name,boxes:regions(img)};selectedImage=true;
+      setSource(img,name);
       if(runVision){newTask();analyze();}else demo();
     }).catch(e=>notice(e.message));
   }
@@ -364,7 +461,7 @@ window.Flock={
 /** 下载当前记录，保存的内容可能包含预览图。 */
 function save(){
   const text=log.lines.join('\n')+'\n';
-  if(mac){mac.postMessage({action:'save',text});return;}
+  if(native){native.postMessage({action:'save',text});return;}
   const url=URL.createObjectURL(new Blob([text],{type:'application/x-ndjson'})),a=document.createElement('a');
   a.download='CursorFlock.jsonl';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -375,24 +472,119 @@ function handleFile(file){
   if(!file)return;
   (/\.(jsonl|ndjson|flock)$/i.test(file.name)?loadRecord(file):importImage(file)).catch(e=>notice(e.message));
 }
+/** 一键体验长图，再次点击恢复先前图片，不替换任务记录。 */
+$('longSample').onclick=()=>{
+  if(priorSource){source=priorSource;priorSource=null;}
+  else{
+    priorSource=source;
+    if(!longSample)longSample=makeLongPoster(sample);
+    source={img:longSample,name:'Orange · 商品详情页',boxes:regions(longSample)};
+  }
+  setFollow(true);effect=priorSource?'layers':(chosenEffect??(ScrollStory.layout(source.img)?'layers':'rebuild'));$('effect').value=effect;demo();
+};
+/** 切换视窗只改变观察方式，不改变真实进度和时间。 */
+function setFollow(value){
+  config.follow=value;
+  $('follow').textContent=value?'查看全图':'跟随指针';
+  $('follow').setAttribute('aria-pressed',value);invalidate();
+}
+$('follow').onclick=()=>setFollow(!config.follow);
+/** 仅手动导航独立演示，实时事件和工作流回放始终按上报的坐标定位。 */
+function interactiveStory(){
+  if(!config.follow||mode==='live'||mode==='review'&&!current()?.presentation)return null;
+  return screenPainter.column.image&&screenPainter.column.spec.count>1?screenPainter.column.spec:null;
+}
+/** 选择小地图中的某一屏，跳到该屏展示关键区域的时刻。 */
+$('screen').addEventListener('click',event=>{
+  const spec=interactiveStory(),nav=screenPainter.column.nav;
+  if(!spec||!nav||event.offsetX<nav.x-8||event.offsetX>nav.x+nav.w+8||event.offsetY<nav.y||event.offsetY>nav.y+nav.h)return;
+  const n=clamp(Math.round(((event.offsetY-nav.y)/nav.h-spec.visible/2)/spec.step),0,spec.count-1);
+  seekTo(duration*(n+.54)/spec.count);
+});
+/** 触控板上下滚动可快速细看长图，松手后由用户决定何时继续。 */
+$('screen').addEventListener('wheel',event=>{
+  const spec=interactiveStory();
+  if(!spec||event.ctrlKey||!event.deltaY)return;
+  event.preventDefault();
+  if(playing)setPlaying(false);
+  const delta=event.deltaY*(event.deltaMode===1?20:event.deltaMode===2?screenPainter.h:1);
+  seekTo(ms+delta*duration/(spec.count*screenPainter.column.h));
+},{passive:false});
 $('demo').onclick=demo;$('live').onclick=live;
-$('guide').onclick=$('how').onclick=()=>$('help').showModal();$('close').onclick=()=>$('help').close();
+const copyStates=new WeakMap();
+/** 切换场景时清除上一句的复制反馈，防止把新提示词误显示成已复制。 */
+function clearCopyState(button){
+  const state=copyStates.get(button);
+  if(!state)return;
+  clearTimeout(state.timer);
+  state.caption.textContent=state.label;
+  copyStates.delete(button);
+}
+/** 桌面端交给本机剪贴板，浏览器受限时选中文字供快捷键复制。 */
+async function copyGuideText(button,source,suffix=''){
+  clearCopyState(button);
+  const text=source.textContent+suffix;
+  const caption=button.querySelector('span')||button;
+  const state={caption,label:caption.textContent};
+  copyStates.set(button,state);
+  let feedback='已复制';
+  try{
+    if(native)native.postMessage({action:'copy',text});
+    else await navigator.clipboard.writeText(text);
+  }catch{
+    if(copyStates.get(button)!==state)return;
+    const range=document.createRange();
+    range.selectNodeContents(source);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+    feedback=windows?'请按 Ctrl+C 复制':'请按 ⌘C 复制';
+  }
+  if(copyStates.get(button)!==state)return;
+  caption.textContent=feedback;
+  state.timer=setTimeout(()=>clearCopyState(button),2000);
+}
+/** 根据场景显示一条可直接发给 AI 的提示词。 */
+function guidePanel(id){
+  clearCopyState($('copyPrompt'));
+  for(const item of document.querySelectorAll('.guideNav button')){
+    const selected=item.dataset.panel===id;
+    item.setAttribute('aria-pressed',String(selected));
+    $(item.dataset.panel).hidden=!selected;
+  }
+}
+$('installer').textContent=windows?'Install-Codex.cmd':'安装到Codex.command';
+$('mcpCommand').textContent=(windows?'py -3':'python3')+' skills/cursorflock/scripts/bridge.py --stdio';
+$('workflowCommand').textContent=(windows?'py -3':'python3')+' examples/workflow.py';
+for(const item of document.querySelectorAll('.guideNav button'))item.onclick=()=>guidePanel(item.dataset.panel);
+/** 每次打开都回到提示词，首次连接和脚本说明按需展开。 */
+function openGuide(id){
+  for(const details of $('help').querySelectorAll('details'))details.open=false;
+  guidePanel(id);
+  $('help').showModal();
+  $('help').scrollTop=0;
+}
+$('guide').onclick=()=>openGuide('images');
+$('how').onclick=()=>openGuide('agents');
+$('copyPrompt').onclick=()=>copyGuideText($('copyPrompt'),$('help').querySelector('section:not([hidden]) .promptText'));
+$('close').onclick=()=>$('help').close();
+$('tryImport').onclick=()=>{$('help').close();$('import').click();};
+$('tryLong').onclick=()=>{
+  $('help').close();
+  if(priorSource){effect='layers';$('effect').value=effect;setFollow(true);demo();}
+  else $('longSample').click();
+};
 $('example').textContent=[
   {type:'start',title:'图片分层',steps:['识别','分层'],t:0},
   {type:'progress',step:1,progress:60,agents:[{id:'a',label:'主体',x:.5,y:.22,box:[.3,.2,.4,.6]}],t:1600},
   {type:'done',message:'已导出',t:4100}
 ].map(e=>JSON.stringify(e)).join('\n');
-$('copy').onclick=async()=>{
-  const text=$('example').textContent+'\n';
-  try{if(mac)mac.postMessage({action:'copy',text});else await navigator.clipboard.writeText(text);$('copy').textContent='已复制';setTimeout(()=>$('copy').textContent='复制事件示例',1700);}
-  catch{const r=document.createRange();r.selectNodeContents($('example'));getSelection().removeAllRanges();getSelection().addRange(r);$('copy').textContent='请按 ⌘C 复制';}
-};
+$('copy').onclick=()=>copyGuideText($('copy'),$('example'),'\n');
 $('import').onclick=()=>$('imagefile').click();
 for(const key of ['imagefile','logfile'])$(key).onchange=e=>{handleFile(e.target.files[0]);e.target.value='';};
-$('choose').onclick=$('attach').onclick=$('record').onclick=choose;
+$('choose').onclick=$('attach').onclick=choose;
+$('record').onclick=()=>{$('help').close();choose();};
 $('newtask').onclick=newTask;$('vision').onclick=analyze;$('save').onclick=save;$('review').onclick=()=>review();
 $('pace').onchange=changePace;
-$('effect').onchange=()=>{effect=$('effect').value;demo();};
+$('effect').onchange=()=>{chosenEffect=effect=$('effect').value;demo();};
 $('expand').onclick=focusMode;$('bg').onclick=()=>{$('stage').classList.toggle('light');invalidate();};
 $('play').onclick=()=>{if(ms>=duration)seekTo(0);setPlaying(!playing);};
 $('restart').onclick=()=>{seekTo(0);setPlaying(true);};
@@ -404,12 +596,16 @@ function changeCount(change){
   updateCount(config.count+change);
   if(mode==='demo')demoCount=config.count;
 }
+$('pointerSize').oninput=e=>updatePointerSize(e.target.value);
+$('pointerSize').onchange=savePointerSize;
+$('resetSize').onclick=()=>{updatePointerSize(Swarm.defaultSize);savePointerSize();};
+updatePointerSize(savedPointerSize());
 for(const btn of $('density').children)btn.onclick=()=>changeCount(Number(btn.dataset.count)-config.count);
 $('more').onclick=()=>changeCount(1);
 $('less').onclick=()=>changeCount(-1);
 for(const key of ['labels','boxes','trails'])$(key).onchange=e=>{config[key]=e.target.checked;invalidate();};
 document.addEventListener('keydown',e=>{
-  if($('help').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
+  if(e.target.id==='pointerSize'||e.target.id==='resetSize'||$('help').open||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return;
   if(e.key==='Escape'&&document.body.classList.contains('focus')||e.code==='KeyF')focusMode();
   if(mode==='live')return;
   if(e.code==='Space'){e.preventDefault();$('play').click();}
@@ -425,4 +621,15 @@ setInterval(()=>{
   if(!document.hidden&&mode==='live'&&log.frames.length&&!log.frames.at(-1).terminal)showTiming();
 },1000);
 screenPainter.resize();updateMode();setPlaying(playing);
-mac?.postMessage({action:'ready'});
+// Windows 只接收宿主分发的结构化消息，文件内容始终按数据处理。
+win?.addEventListener('message',event=>{
+  const m=event.data;
+  switch(m.action){
+    case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
+    case 'image':window.Flock.openImage(m.data,m.name);break;
+    case 'fail':window.Flock.fail(m.message);break;
+    case 'demo':$('longSample').click();break;
+    case 'restore':window.Flock.overlay('');break;
+  }
+});
+native?.postMessage({action:'ready'});

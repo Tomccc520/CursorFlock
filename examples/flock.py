@@ -28,8 +28,8 @@ class Task:
         self.path = Path(output or f"task-{self.task_id[:10]}.jsonl").resolve()
         self.ended = False
         self.count = 0
-        if effect not in ("track", "rebuild"):
-            raise ValueError("请使用 track 或 rebuild")
+        if effect not in ("track", "rebuild", "layers"):
+            raise ValueError("请使用 track、rebuild 或 layers")
         first = {"title": title, "steps": steps, "effect": effect}
         if cursor_count is not None:
             if type(cursor_count) is not int or not 1 <= cursor_count <= 64:
@@ -41,7 +41,12 @@ class Task:
             pass
         self.path.chmod(0o600)
         self._emit("start", **first)
-        if launch and sys.platform == "darwin":
+        if launch and sys.platform=="win32" and os.environ.get("CURSORFLOCK_NO_OPEN")!="1":
+            root=Path(__file__).resolve().parents[1]
+            app=Path(os.environ.get("CURSORFLOCK_APP",root/"dist/Windows/CursorFlock.exe"))
+            if app.is_file():
+                subprocess.Popen([str(app),"--record",str(self.path)])
+        if launch and sys.platform == "darwin" and os.environ.get("CURSORFLOCK_NO_OPEN")!="1":
             root = Path(__file__).resolve().parents[1]
             options = [root / "dist/CursorFlock.app", root / "CursorFlock.app",
                        Path("/Applications/CursorFlock.app"), Path.home() / "Applications/CursorFlock.app"]
@@ -64,9 +69,13 @@ class Task:
         self.count += 1
         self.ended = kind in ("done", "error")
 
-    def progress(self, step, message, progress=None, agents=None, image=None):
+    def progress(self, step, message, progress=None, agents=None, image=None, focus_y=None):
         """在回调中传入步骤与坐标。没有真实百分比时请留空。"""
         data = dict(step=step, message=message)
+        if focus_y is not None:
+            if type(focus_y) not in (int, float) or not 0 <= focus_y <= 1:
+                raise ValueError("长图位置须为 0–1 的数值")
+            data["focus_y"] = focus_y
         if progress is not None:
             data["progress"] = progress
         if agents is not None:

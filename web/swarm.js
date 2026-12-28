@@ -8,7 +8,12 @@
 'use strict';
 /** 构建独立于刷新率的协作动作，所有位置都可以从指定时间直接求出。 */
 const Swarm=(()=>{
-  const limit=64,defaults=24,duration=12000;
+  const limit=64,defaults=24,duration=12000,defaultSize=75;
+  /** 大小按旧版相同数量、视口下的百分比计算，错误的本机设置回退到默认值。 */
+  function pointerSize(value){
+    const n=Number(value);
+    return n>=50&&n<=150?Math.round(n/5)*5:defaultSize;
+  }
   /** 将时间限制在一次动作之内。 */
   function unit(t){return Math.max(0,Math.min(1,t));}
   /** 在出发和落点附近平滑减速。 */
@@ -103,6 +108,6 @@ const Swarm=(()=>{
     const to=j+1===hops?b:anchor(i,j+1,count);
     return flight(from,to,q-j,i);
   }
-  return {limit,defaults,duration,divide,schedule,point,ease,unit,flight};
+  return {limit,defaults,duration,defaultSize,pointerSize,divide,schedule,point,ease,unit,flight};
 })();
 if(typeof module!=='undefined')module.exports=Swarm;

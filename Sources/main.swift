@@ -9,10 +9,12 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
-/// 本机外壳只读取用户选中的任务记录，不监听其他应用、鼠标和键盘。
+/// 本机外壳只读取用户选择的任务，不接管真实鼠标和键盘。
 final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     private var window: NSWindow!
     private var page: WKWebView!
+    private var overlay: CanvasOverlay!
+    private let startOverlay = CommandLine.arguments.contains("--overlay")
     private var pending: URL?
     private var ready = false
     private var timer: Timer?
@@ -28,10 +30,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // 仅在本机记忆指针大小，不持久化网页数据和图片。
+        let size = UserDefaults.standard.integer(forKey: "pointerSize")
+        if (50...150).contains(size) {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "window.flockPointerSize=\(size)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         config.userContentController.add(self, name: "flock")
         page = WKWebView(frame: .zero, configuration: config)
         page.uiDelegate = self
         page.navigationDelegate = self
+        page.underPageBackgroundColor = .clear
         page.setValue(false, forKey: "drawsBackground")
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1210,height:820),
                           styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
@@ -45,9 +54,12 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             window.setContentSize(NSSize(width:min(1210,r.width-42),height:min(820,r.height-65)))
         }
         window.center()
+        overlay = CanvasOverlay(main: window, web: page)
         buildMenu()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps:true)
+        if !startOverlay {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps:true)
+        }
         page.loadFileURL(home,allowingReadAccessTo:home.deletingLastPathComponent())
     }
 
@@ -67,9 +79,16 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         let view = NSMenu(title:"显示")
+        view.addItem(withTitle:"悬浮展示…",action:#selector(CanvasOverlay.begin),keyEquivalent:"").target=overlay
         view.addItem(withTitle:"切换全屏",action:#selector(NSWindow.toggleFullScreen(_:)),keyEquivalent:"f").keyEquivalentModifierMask=[.control,.command]
         for menu in [main,file,edit,view] { let item = NSMenuItem(); bar.addItem(item);item.submenu=menu }
         NSApp.mainMenu=bar
+    }
+
+    /// 点按程序坞图标也能退出悬浮展示。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if overlay?.active == true { overlay.finish(); return false }
+        return true
     }
 
     /// 外部命令可显式打开本应用并传入本地记录路径。
@@ -79,7 +98,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     }
 
     /// 关闭窗口即释放任务文件，外部生成脚本继续运行。
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { overlay?.active != true }
 
     /// 禁止渲染器导航至外部网站，避免向非本地页面暴露宿主桥。
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -105,11 +124,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     /// 将异常反馈到播放器，并停止当前文件读操作。
     private func report(_ message:String) {
         stop()
+        overlay.finish()
         call("window.Flock.fail(message)",["message":message])
     }
 
     /// 弹出原生打开面板。
     @objc private func openAny() {
+        overlay.finish()
         let panel=NSOpenPanel()
         panel.allowedContentTypes=(logTypes+Array(mime.keys)).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { [weak self] result in
@@ -125,9 +146,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     }
 
     /// 只打开本地普通文件，数据和预览均设大小上限。
-    private func open(_ url:URL, runVision:Bool=false) {
+    private func open(_ url:URL, runVision:Bool=false, showWindow:Bool=true) {
         guard url.isFileURL else { return }
-        window.makeKeyAndOrderFront(nil)
+        if showWindow { overlay.finish(); window.makeKeyAndOrderFront(nil) }
         do {
             let attr=try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
             guard attr.isRegularFile==true, let bytes=attr.fileSize,bytes<=maxBytes else {report("请选择 32 MB 内的普通文件");return}
@@ -184,6 +205,15 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         }
     }
 
+    /// 仅向默认浏览器交付内置项目地址，保持本地播放器与任务连接不变。
+    private func openProjectLink(_ id: String) {
+        let links = ["author": "https://www.tomda.top/", "repository": "https://github.com/Tomccc520/CursorFlock"]
+        guard let address = links[id], let url = URL(string: address) else { return }
+        if !NSWorkspace.shared.open(url) {
+            call("notice(message)", ["message": "请在浏览器打开 " + address])
+        }
+    }
+
     /// 处理主页面发起的、类型受限的本地操作。
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.standardizedFileURL==home.standardizedFileURL,
@@ -192,11 +222,27 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         case "ready":
             guard !ready else { return }
             ready=true
-            if let url=pending {pending=nil;open(url)}
+            if startOverlay { overlay.begin() }
+            if let url=pending {pending=nil;open(url,showWindow:!startOverlay)}
+            else if startOverlay, let index=CommandLine.arguments.firstIndex(of:"--record"),
+                    index+1<CommandLine.arguments.count {
+                open(URL(fileURLWithPath:CommandLine.arguments[index+1]),showWindow:false)
+            }
+            else if CommandLine.arguments.contains("--long-demo") {
+                // 本地长图入口只播放应用内置的五屏示例，不读取系统或其他应用内容。
+                call("document.getElementById('longSample').click()",[:])
+            }
             else if let flag=CommandLine.arguments.firstIndex(of:"--analyze"), flag+1 < CommandLine.arguments.count {
                 // 路径由启动命令显式传入，复用界面的图片解码及本机识别逻辑。
                 open(URL(fileURLWithPath:CommandLine.arguments[flag+1]),runVision:true)
             }
+        case "pointerSize":
+            if let size = payload["value"] as? Int, (50...150).contains(size), size % 5 == 0 {
+                UserDefaults.standard.set(size, forKey: "pointerSize")
+            }
+        case "projectLink":
+            if let id = payload["id"] as? String { openProjectLink(id) }
+        case "overlay": overlay.begin()
         case "open": openAny()
         case "stop": stop()
         case "copy":

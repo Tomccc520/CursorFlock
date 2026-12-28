@@ -5,21 +5,26 @@
 @author UIED技术团队
 @createDate 2026-12-28
 """
+import sys
 import base64
-import fcntl
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 import json
 import math
 import os
 import re
 import stat
 import subprocess
-import sys
 import time
 from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
-HOME = Path(os.environ.get("CURSORFLOCK_TASK_DIR", Path.home() / "Library/Application Support/CursorFlock/tasks")).expanduser().absolute()
+WINDOWS = sys.platform == "win32"
+LOCAL = Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData/Local")) if WINDOWS else Path.home()/"Library/Application Support"
+HOME = Path(os.environ.get("CURSORFLOCK_TASK_DIR",LOCAL/"CursorFlock/tasks")).expanduser().absolute()
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LIMIT = 32 * 1024 * 1024
 TASK_ID = {"type": "string", "pattern": "^[a-f0-9]{32}$", "description": "flock_start 返回的 task_id"}
@@ -35,6 +40,7 @@ AGENT = {
     }
 }
 VISUAL = {
+    "focus_y": {**UNIT,"description":"长图镜头纵坐标，顶部 0、底部 1。有真实工作位置时才传。缺省跟随首个真实指针。需要自动分屏重建时只传 image_path 和 effect=rebuild。"},
     "image_path": {"type": "string", "minLength": 1, "maxLength": 2048,
                    "description": "经用户允许展示的本地 PNG、JPEG 或 WebP 绝对路径。图片会写入本地回放，最多 8 MB"},
     "agents": {"type": "array", "maxItems": 64, "items": AGENT,
@@ -50,14 +56,16 @@ def tool(name, description, required, **fields):
 
 COUNT={"type":"integer","minimum":1,"maximum":64,
        "description":"画面中的指针总数，默认 24。用户想要密集效果时推荐 40 或 64。只改变视觉表现，不代表真实 AI 数量。"}
-EFFECT={"type":"string","enum":["track","rebuild"],
-        "description":"track 跟随实际定位。rebuild 在每张新预览到达时从空白重建，真实 agents 优先。无图时仅展示状态。"}
+EFFECT={"type":"string","enum":["track","rebuild","layers"],
+        "description":"layers 框选元素并逐个显示模拟图层。track 跟随实际定位。rebuild 在每张新预览到达时从空白重建，真实 agents 优先。无图时仅展示状态。"}
+OVERLAY={"type":"boolean","default":False,
+         "description":"用户明确希望在 PS、Illustrator 等软件上悬浮展示时启用。Windows 和 Mac 端由用户框选范围，不操作目标软件。"}
 TOOLS = [
     tool("flock_start", "为用户要求展示的工作开启一份本机记录并返回 task_id。要群鼠重建时选 effect=rebuild 和 cursor_count，后续仅上报真实节点。已有成图单独演示用 flock_rebuild。",
          ["title", "steps"], title={"type": "string", "minLength": 1, "maxLength": 50},
          steps={"type": "array", "minItems": 1, "maxItems": 24, "items": {"type": "string", "minLength": 1, "maxLength": 24}},
          effect=EFFECT, cursor_count=COUNT,
-         open_player={"type": "boolean", "default": True, "description":"关闭后只记日志，不打开窗口"}, **VISUAL),
+         overlay=OVERLAY, open_player={"type": "boolean", "default": True, "description":"关闭后只记日志，不打开窗口"}, **VISUAL),
     tool("flock_update", "穿插上报真实里程碑，立即返回。没有实测进度就省略 progress。无需等待动画。",
          ["task_id", "step", "message"], task_id=TASK_ID,
          step={"type": "integer", "minimum": 0, "maximum": 23, "description":"从零开始的阶段序号"},
@@ -67,10 +75,11 @@ TOOLS = [
     tool("flock_finish", "完成或失败时结束本机记录。保留回放，不结束其他程序。", ["task_id","outcome","message"],
          task_id=TASK_ID, outcome={"type":"string","enum":["done","error"]}, message=MESSAGE, effect=EFFECT, cursor_count=COUNT, **VISUAL),
     tool("flock_status", "以已知 task_id 查看记录的阶段与终态，供中断后继续。不会查询生成服务。", ["task_id"], task_id=TASK_ID),
-    tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID),
-    tool("flock_rebuild", "单次播放已有图片的群鼠重建演示，立即返回回放路径。默认 24 个指针，自动分区、分工、收尾。无需 start/update/finish，不会生成或修改原图。",
+    tool("flock_open", "按 task_id 在本机打开进行中的任务或回放已结束的任务。", ["task_id"], task_id=TASK_ID, overlay=OVERLAY),
+    tool("flock_rebuild", "用户发图要演示时直接使用可读取的本机图片。边框选边生成图层用 effect=layers，PS 悬浮加 overlay=true。单次播放并返回回放路径。默认 24 个指针。长图自动分屏向下滚动，分工与收尾都由播放器完成。无需 start/update/finish，不会生成或修改原图。",
          ["image_path"], image_path=VISUAL["image_path"], cursor_count=COUNT,
-         open_player={"type":"boolean","default":True,"description":"false 时只保存演示记录"})
+         effect={**EFFECT,"enum":["rebuild","layers"],"description":"rebuild 逐块重建。layers 在原图框选并生成模拟图层列表，长图会边滚动边框选。"},
+         overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时只保存演示记录"})
 ]
 SCHEMAS = {item["name"]:item["inputSchema"] for item in TOOLS}
 
@@ -102,12 +111,40 @@ def validate(value, schema, key="arguments"):
             raise ValueError(key+" 数值越界")
 
 
+def local_open(path, flags):
+    """仅打开本机普通文件。Windows 拒绝网络路径、设备路径和重解析点。"""
+    if not WINDOWS:
+        return os.open(path,flags|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    if len(path.drive)!=2 or path.drive[1]!=":" or ":" in str(path)[2:]:
+        raise ValueError("请选择本机盘符内的文件")
+    for item in (path,*path.parents):
+        try:
+            info=item.lstat()
+        except FileNotFoundError:
+            if item==path and flags & os.O_CREAT:
+                continue
+            raise
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("不能使用链接或重解析点")
+    return os.open(path,flags|os.O_BINARY,0o600)
+
+
+def lock_record(fp):
+    """在记录上限外锁一个字节，不阻挡 Windows 播放器读取正文。关闭文件时解锁。"""
+    if WINDOWS:
+        fp.seek(LIMIT+1)
+        msvcrt.locking(fp.fileno(),msvcrt.LK_LOCK,1)
+        fp.seek(0)
+    else:
+        fcntl.flock(fp.fileno(),fcntl.LOCK_EX)
+
+
 def encode_image(name):
     """只读取调用方明确指定的普通图片，不接受远程 URL、设备和符号链接。"""
     path = Path(name)
     if not path.is_absolute() or path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"):
         raise ValueError("image_path 需要本机 PNG、JPEG 或 WebP 绝对路径")
-    fd = os.open(path,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = local_open(path,os.O_RDONLY)
     with os.fdopen(fd,"rb") as fp:
         attr = os.fstat(fp.fileno())
         if not stat.S_ISREG(attr.st_mode) or attr.st_size > 8*1024*1024:
@@ -141,7 +178,7 @@ def visuals(args):
                 if not w or not h or x+w>1.00001 or y+h>1.00001:
                     raise ValueError("选区超出画面")
         data["agents"]=agents
-    for key in ("cursor_count","effect"):
+    for key in ("cursor_count","effect","focus_y"):
         if key in args:
             data[key]=args[key]
     return data
@@ -168,18 +205,25 @@ def latest(fp):
     return json.loads(fp.readline())
 
 
-def launch(path):
+def launch(path, overlay=False):
     """通过 Launch Services 投递文件，不等任务或播放器结束。"""
-    if sys.platform!="darwin" or os.environ.get("CURSORFLOCK_NO_OPEN")=="1":
+    if sys.platform not in ("darwin","win32") or os.environ.get("CURSORFLOCK_NO_OPEN")=="1":
         return "record_only"
     apps=[ROOT/"dist/CursorFlock.app",Path.home()/"Applications/CursorFlock.app",Path("/Applications/CursorFlock.app")]
+    if WINDOWS:
+        apps=[ROOT/"dist/Windows/CursorFlock.exe",ROOT/"CursorFlock.exe"]
     if os.environ.get("CURSORFLOCK_APP"):
         apps.insert(0,Path(os.environ["CURSORFLOCK_APP"]).expanduser())
-    app=next((a for a in apps if (a/"Contents/MacOS/CursorFlock").is_file()),None)
+    app=next((a for a in apps if (a if WINDOWS else a/"Contents/MacOS/CursorFlock").is_file()),None)
     if not app:
         return "app_missing"
     try:
-        subprocess.Popen(["/usr/bin/open","-a",str(app),str(path)],start_new_session=True,
+        # 独立启动悬浮会话，避免已有窗口接走请求或抢占目标软件焦点。
+        command=(["/usr/bin/open","-g","-n",str(app),"--args","--overlay","--record",str(path)]
+                 if overlay else ["/usr/bin/open","-a",str(app),str(path)])
+        if WINDOWS:
+            command=[str(app)]+(["--overlay"] if overlay else [])+["--record",str(path)]
+        subprocess.Popen(command,start_new_session=not WINDOWS,
                          stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "open_requested"
     except OSError:
@@ -194,24 +238,24 @@ def invoke(name,args):
     presentation=name=="flock_rebuild"
     start=name=="flock_start" or presentation
     if presentation:
-        args={**args,"title":"群鼠重建","steps":["展示原图"],"effect":"rebuild","cursor_count":args.get("cursor_count",24)}
+        args={**args,"title":"群鼠重建","steps":["展示原图"],"effect":args.get("effect","rebuild"),"cursor_count":args.get("cursor_count",24)}
     task=uuid4().hex if start else args["task_id"]
     visual=visuals(args)
     path=HOME/(task+".jsonl")
     if start:
         HOME.mkdir(parents=True,mode=0o700,exist_ok=True)
-    flags=os.O_RDWR|os.O_APPEND|os.O_NOFOLLOW|os.O_NONBLOCK
+    flags=os.O_RDWR|os.O_APPEND
     if start:
         flags|=os.O_CREAT|os.O_EXCL
     try:
-        fd=os.open(path,flags,0o600)
+        fd=local_open(path,flags)
     except FileNotFoundError:
         raise ValueError("找不到对应的任务记录") from None
     with os.fdopen(fd,"r+b",buffering=0) as fp:
         attr=os.fstat(fd)
-        if not stat.S_ISREG(attr.st_mode) or attr.st_uid!=os.getuid() or attr.st_nlink!=1:
+        if not stat.S_ISREG(attr.st_mode) or (not WINDOWS and attr.st_uid!=os.getuid()) or attr.st_nlink!=1:
             raise ValueError("任务记录无效")
-        fcntl.flock(fd,fcntl.LOCK_EX)
+        lock_record(fp)
         now=time.time_ns()//1_000_000
         if start:
             event={"type":"start","taskId":task,"steps":args["steps"],"title":args["title"],"backdrop":"status",
@@ -264,7 +308,7 @@ def invoke(name,args):
     if name in ("flock_start","flock_open","flock_finish","flock_status","flock_rebuild"):
         result["record"]=str(path)
     if name=="flock_open" or (start and args.get("open_player",True)):
-        result["player"]=launch(path)
+        result["player"]=launch(path,args.get("overlay",False))
     return result
 
 
@@ -320,6 +364,9 @@ def serve():
 
 
 if __name__=="__main__":
+    if WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     if sys.argv[1:]==["--stdio"]:
         serve()
     elif len(sys.argv)==3:

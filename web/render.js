@@ -56,19 +56,23 @@ function simulated(id,ms,boxes){
 class Painter {
   /** 初始化可复用的箭头路径。 */
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.path=new Path2D(arrow);this.hits=[];
-    this.paper=new Rebuild(document.getElementById('paper'));this.sprites=new Map();}
+    this.paper=new Rebuild(document.getElementById('paper'));this.sprites=new Map();this.column=new ScrollRenderer(this);this.panel=new LayerPanel();}
   /** 按容器尺寸自适应图片比例。 */
   resize(){
     const r=this.canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2);
     if(this.w===r.width&&this.h===r.height&&this.ratio===scale)return;
     this.w=r.width;this.h=r.height;this.ratio=scale;this.sprites.clear();
     this.canvas.width=Math.round(r.width*scale);this.canvas.height=Math.round(r.height*scale);
-    this.c.setTransform(scale,0,0,scale,0,0);this.paper.resize(this.canvas,scale);
+    this.c.setTransform(scale,0,0,scale,0,0);this.paper.resize(this.canvas,scale);this.column.reset();
+  }
+  /** 仅缩放指针、轨迹与标签避让范围，箭头尖端和选框仍锚定原来的位置。 */
+  pointerScale(config,k){
+    return k*Swarm.pointerSize(config.pointerSize)/100;
   }
   /** 绘制逐段出现的选区与节点。 */
   selection(box,color,clock){
     const c=this.c,[x,y,w,h]=box;c.save();c.lineWidth=1.5;
-    c.fillStyle=color+'13';c.fillRect(x,y,w,h);
+    if(!this.overlay){c.fillStyle=color+'13';c.fillRect(x,y,w,h);}
     c.strokeStyle='#1820385c';c.strokeRect(x,y,w,h);
     c.strokeStyle=color;c.setLineDash([6,3]);c.lineDashOffset=-clock/55;c.strokeRect(x,y,w,h);
     c.setLineDash([]);
@@ -139,14 +143,15 @@ class Painter {
   }
   /** 复用带描边和投影的彩色光标，移动时只拷贝小图。 */
   cursor(x,y,color,k){
-    const d=this.ratio;
-    let sprite=this.sprites.get(color);
+    // 放大时改用双倍分辨率的缓存，避免描边发糊。
+    const d=this.ratio*(k>1.08?2:1),key=color+'/'+d;
+    let sprite=this.sprites.get(key);
     if(!sprite){
       sprite=document.createElement('canvas');sprite.width=sprite.height=40*d;
       const c=sprite.getContext('2d');c.scale(d,d);c.translate(7,7);c.lineJoin='round';
       c.strokeStyle='white';c.lineWidth=3.1;c.fillStyle=color;c.shadowColor='#12152886';
       c.shadowBlur=4*d;c.shadowOffsetY=2*d;c.stroke(this.path);c.shadowColor='transparent';c.fill(this.path);
-      this.sprites.set(color,sprite);
+      this.sprites.set(key,sprite);
     }
     this.c.drawImage(sprite,x-7*k,y-7*k,40*k,40*k);
   }
@@ -181,7 +186,7 @@ class Painter {
   rebuild(t,config,k){
     if(t>=.97)return;
     const {plan,x:l,y:top,w,h,image}=this.paper,c=this.c;
-    const count=plan.lanes.length,scale=k*clamp(1.08-Math.sqrt(count)*.059,.55,.98);
+    const count=plan.lanes.length,scale=this.pointerScale(config,k)*clamp(1.08-Math.sqrt(count)*.059,.55,.98);
     const list=[];let boxes=0;
     c.save();c.globalAlpha=1-Swarm.ease((t-.89)/.08);
     for(let i=0;i<count;i++){
@@ -208,22 +213,67 @@ class Painter {
     const {image,ms,frame,config,demo,boxes,clock,previous,lerp,focus,rebuild}=view;
     const c=this.c,W=this.w,H=this.h;c.clearRect(0,0,W,H);
     if(!W||!H)return;
-    if(!frame){this.paper.prepare(null);return;}
-    const pad=focus?15:W<540?48:56;
-    const scale=image?Math.max(.00001,Math.min((W-2*(focus?16:36))/image.width,(H-pad*2)/image.height)):1;
-    const w=image?image.width*scale:W*.70,h=image?image.height*scale:H*.65;
-    const l=(W-w)/2,t=(H-h)/2;
+    if(!view.layers&&this.panel.image)this.panel.release();
+    if(!frame){this.column.reset();this.paper.prepare(null);return;}
+    const floating=!!this.overlay,pointers=this.overlay==='pointers';
+    // 真实定位按用户框出的可见画布投影，不假设目标软件已经按播放器节奏滚动。
+    const direct=pointers&&!demo&&rebuild==null;
+    if(direct&&(!frame.agents.length||frame.terminal))return;
+    const pad=floating?0:focus?15:W<540?48:56;
+    const scale=image?Math.max(.00001,Math.min((W-2*(floating?0:focus?16:36))/image.width,(H-pad*2)/image.height)):1;
+    let w=image?image.width*scale:W*.70,h=image?image.height*scale:H*.65;
+    if(pointers){w=W;h=H;}
+    let l=(W-w)/2,t=(H-h)/2;
     const k=clamp(Math.min(W/610,H/510),.75,1.16),active=image&&rebuild!=null;
     this.hits=[[0,0,128,56],[W-105,0,105,56],[0,H-38,200,38]];
-    this.paper.prepare(image,l,t,w,h,config.count,active);
-    if(image)this.paper.paint(c,rebuild,this.canvas.parentElement.classList.contains('light'));
-    else{
+    const light=this.canvas.parentElement.classList.contains('light');
+    const layout=ScrollStory.layout(image),story=(floating||config.follow)&&!direct?layout:null;
+    if(view.layers&&active){
+      this.paper.prepare(null);
+      const spec=layout||{count:1,visible:1,step:1,duration:20000};
+      this.column.setup(image,spec,config.count,pad);
+      this.column.layers(rebuild,config,k,light,layout&&!config.follow&&!floating?{x:l,y:t,w,h,d:this.ratio,spec:{visible:1}}:null);
+      if(layout&&!config.follow&&!floating){
+        const page=ScrollStory.frame(layout,rebuild);
+        if(config.boxes)this.selection([l,t+page.top*h,w,h*layout.visible],tones[0],clock);
+      }
+      return;
+    }
+    if(layout&&!config.follow&&!floating&&active){
+      this.column.reset();this.paper.prepare(image,l,t,w,h,config.count,false);
+      this.paper.paint(c,null,light);
+      const page=ScrollStory.frame(layout,rebuild);
+      if(config.boxes)this.selection([l,t+page.top*h,w,h*layout.visible],tones[0],clock);
+      return;
+    }
+    const track=story&&!demo&&!active&&(frame.focusY!=null||frame.agents.length);
+    let crop=null;
+    if(story&&(active||track)){
+      this.paper.prepare(null);
+      const column=this.column;
+      column.setup(image,story,config.count,pad);
+      if(active){column.draw(rebuild,config,k,light);return;}
+      // 镜头与指针使用同一缓动时钟。只跟随真实工作坐标，事件进度保持原值。
+      const target=frame.focusY??frame.agents[0].y;
+      const prior=previous?.previewAt===frame.previewAt?(previous?.focusY??previous?.agents[0]?.y??target):target;
+      const center=prior+(target-prior)*smooth(clamp(lerp,0,1));
+      const top=ScrollStory.topFor(story,center);
+      if(!pointers)column.base(top,1,light);
+      l=column.x;w=column.w;h=column.h/story.visible;t=column.y-top*h;
+      crop={top,y:column.y,bottom:column.y+column.h};
+      c.save();c.beginPath();c.rect(0,crop.y,W,column.h);c.clip();
+    }else{
+      this.column.reset();
+      this.paper.prepare(image,l,t,w,h,config.count,active);
+      if(image&&!pointers)this.paper.paint(c,rebuild,light,floating);
+    }
+    if(!image&&!floating){
       this.drawStatus(frame);this.hits.push([W*.26,H*.5-70*k,W*.48,165*k]);
     }
     if(active){this.rebuild(rebuild,config,k);return;}
     const fallback=!demo&&!frame.agents.length;
     const count=config.count;
-    const size=k*clamp(1.14-Math.sqrt(count)*.061,.56,1);
+    const size=this.pointerScale(config,k)*clamp(1.14-Math.sqrt(count)*.061,.56,1);
     const prior=new Map(previous?.agents.map(a=>[a.id,a]));
     const list=[];
     for(let i=0;i<count;i++){
@@ -233,7 +283,8 @@ class Painter {
         if(fallback){
           const angle=(clock-before)/4600+2*Math.PI*i/count;
           const radius=.47+.075*Math.sin(i*8.7+(clock-before)/940);
-          return {x:.5+radius*Math.cos(angle),y:.5+radius*Math.sin(angle),
+          const y=.5+radius*Math.sin(angle);
+          return {x:.5+radius*Math.cos(angle),y:crop?crop.top+story.visible*y:y,
             label:i===0?(frame.terminal?frame.type==='done'?'完成':'已停止':frame.steps[frame.step]):''};
         }
         // 额外指针只沿已报告的选区边缘协作。没有框时停留在真实锚点附近。
@@ -251,7 +302,7 @@ class Painter {
             return {x:bx+bw*(.5+m*cos),y:by+bh*(.5+m*sin)};
           }
           const r=.04+.12*((i*.618)%1);
-          return {x:clamp(px+r*Math.cos(a),0,1),y:clamp(py+r*Math.sin(a),0,1)};
+          return {x:clamp(px+r*Math.cos(a),0,1),y:clamp(py+r*Math.sin(a)*(crop?story.visible:1),0,1)};
         }
         return {...cur,x:px,y:py,
           pulse:lerp>=1&&Math.abs(dx)+Math.abs(dy)>.01?(lerp-1)*.36:1};
@@ -261,8 +312,10 @@ class Painter {
         const [bx,by,bw,bh]=a.box;
         this.selection([l+bx*w,t+by*h,bw*w,bh*h],color,clock);
       }
+      if(crop&&(y<crop.y-28||y>crop.bottom))continue;
       if(config.trails){
-        const b=point(85);this.trail(x,y,l+b.x*w,t+b.y*h,color,size);
+        const b=point(85);
+        this.trail(x,y,l+b.x*w,t+b.y*h,color,size);
       }
       this.hits.push([x-3,y-3,26*size,29*size]);list.push({...a,x,y,color,helper:!demo&&!fallback&&i>=frame.agents.length});
     }
@@ -274,5 +327,6 @@ class Painter {
       this.cursor(x,y,color,helper?size*.76:size);
       if(config.labels&&label&&labels++<(W<520?3:6))this.label(x,y,label,color,k);
     }
+    if(crop){c.restore();this.column.navigator(crop.top,Math.round(crop.top/story.step));}
   }
 }

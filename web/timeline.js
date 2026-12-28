@@ -56,14 +56,16 @@ const Timeline = (() => {
     const t = event.t ?? Math.max((prev?.t || 0) + (prev ? 1 : 0), elapsed);
     if (!Number.isSafeInteger(t) || t < (prev?.t || 0) || t>86400000) throw Error('相对时间须为递增的毫秒数，最长 24 小时');
     const effect=event.effect??prev?.effect??'track';
-    if(!['track','rebuild'].includes(effect))throw Error('未知的展示效果');
+    if(!['track','rebuild','layers'].includes(effect))throw Error('未知的展示效果');
     const cursorCount=event.cursor_count??prev?.cursorCount;
     if(cursorCount!=null&&(!Number.isInteger(cursorCount)||cursorCount<1||cursorCount>64))throw Error('鼠标数量须为 1–64 的整数');
     const agents=event.agents===undefined?(event.image!=null?[]:prev?.agents||[]):pointers(event.agents);
+    if(event.focus_y!==undefined&&!unit(event.focus_y))throw Error('focus_y 必须是 0–1 的数值');
+    const focusY=event.focus_y??(event.image!=null||event.agents!==undefined?undefined:prev?.focusY);
     const previewAt=event.image!=null?t:prev?.previewAt;
-    const presentation=prev?.presentation??(event.presentation===true&&effect==='rebuild'&&!!image);
+    const presentation=prev?.presentation??(event.presentation===true&&effect!=='track'&&!!image);
     const terminal = type==='done' || type==='error';
-    const frame = {id, type, t, terminal, effect, cursorCount, previewAt, presentation, highlight:event.highlight===true, preview:event.image!=null,
+    const frame = {id, type, t, terminal, effect, cursorCount, focusY, previewAt, presentation, highlight:event.highlight===true, preview:event.image!=null,
       steps:prev?.steps || steps.map(s=>clean(s,'',24)),standalone:prev?.standalone??(event.backdrop==='status'),
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
@@ -144,12 +146,12 @@ const Timeline = (() => {
   }
   /** 真实定位和失败状态优先于装饰动画。 */
   function canBuild(f){
-    return f?.effect==='rebuild'&&f.image!=null&&f.type!=='error'&&!f.agents.length;
+    return (f?.effect==='rebuild'||f?.effect==='layers')&&f.image!=null&&f.type!=='error'&&f.focusY==null&&!f.agents.length;
   }
   /** 当前预览的演示位置只受播放器时钟影响，不写回上游进度。 */
-  function buildTime(f,now,duration=Infinity){
+  function buildTime(f,now,duration=Infinity,span){
     if(!canBuild(f))return null;
-    const length=Math.min(f.presentation?12000:6000,Math.max(1,duration-f.previewAt));
+    const length=Math.min(span??(f.presentation?12000:6000),Math.max(1,duration-f.previewAt));
     return Math.max(0,Math.min(1,(now-f.previewAt)/length));
   }
   /** 独立的重建演示时间线只描述画面变化。 */

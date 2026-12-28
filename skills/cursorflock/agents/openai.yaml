@@ -1,4 +1,4 @@
 interface:
   display_name: "CursorFlock 工作过程播放器"
   short_description: "用 1–64 个指针重建成图、同步展示真实工作节点并生成精华回放"
-  default_prompt: "用 $cursorflock 和 40 个鼠标展示这次工作，新预览出来时用群鼠重建，最后给我回放记录。"
+  default_prompt: "用 $cursorflock 从空白开始演示这张图。让 40 个鼠标边框选边生成图层，长图自动向下滚动。直接播放，给我回放文件。"

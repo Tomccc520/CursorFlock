@@ -1,23 +1,78 @@
-# CursorFlock
+# CursorFlock · AI 工作过程播放器
 
-用多个指针把后台 AI 任务的工作区域和进度显示在同一张画布上。指针表示协作角色，只在播放器内部绘制。工具不接管系统鼠标，不监听第三方应用，不上传本地图片。
+![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
 
-[下载 Mac 完整工具包](https://github.com/Tomccc520/CursorFlock/releases/download/v0.3.0/CursorFlock-0.3.0-mac-kit.zip) · [下载演示视频](https://github.com/Tomccc520/CursorFlock/releases/download/v0.3.0/CursorFlock-0.3.0-demo.mp4) · [版本说明](https://github.com/Tomccc520/CursorFlock/releases/latest) · [接入 MCP 和 Skill](docs/AI接入.md)
+## 把图片和这句话一起发给 AI
 
-**第一次使用**　Apple 芯片的 Mac 用户下载完整工具包，解压后双击「体验群鼠重建.command」。浏览器用户下载源码并打开 `web/index.html`。两个入口均不会更改 Codex 配置。
+在已连接 CursorFlock 的 AI 对话里附上图片，复制下面这句，发送即可。
+
+```text
+用 CursorFlock 从空白开始演示这张图。让 40 个鼠标边框选边生成图层，长图自动向下滚动。直接播放，给我回放文件。
+```
+
+没有现成图片？直接发这句，换成你想做的主题就行。
+
+```text
+帮我做一张橙子汽水海报，标题是「一口鲜橙」，画面要有橙片和冰块。用 CursorFlock 展示制作进度，最后给我成图和回放文件。
+```
+
+播放器右上角的 **AI 提示词** 也能一键复制。想在其他软件上展示，选「PS 悬浮」。
+
+<details>
+<summary>第一次使用，怎么让 AI 调用 CursorFlock？</summary>
+
+- **本地编程助手**　让能运行本地命令的 AI 打开解压后的 CursorFlock 文件夹，按 [Skill](skills/cursorflock/SKILL.md) 操作，无须全局安装。
+- **Codex**　需要跨项目使用时，Windows 双击 `Install-Codex.cmd`，Mac 双击 `安装到Codex.command`。完成后新开会话。只需设置一次。
+- **其他 AI**　如果聊天窗口不能调用本机工具，请先让 AI 出图，再把成图拖进播放器。任意 AI 的 PNG、JPG 或 WebP 图片都可以演示。
+
+</details>
+
+[更多提示词与接入说明](docs/AI接入.md) · [历史版本 v0.3.0（Mac）](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.3.0)
+
+## Windows 与 Mac 快速上手
+
+**直接体验**　[下载 main 分支源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)，解压后打开 `web/index.html`，即可导入图片或回放。跨应用悬浮需要先[构建桌面版](#本地构建与验证)。已发布的 v0.3.0 Mac 工具包不含本次 Windows、长图和悬浮更新。
+
+**图层从哪里来？**　导入成图时，播放器按画面纹理分区，模拟从空白画布逐层搭建的效果。接入 AI 任务后，播放器可以跟随工作流上报的进度、预览图和选区。要按实际顺序回放，需要在制作时记录这些事件。
+
+当前版本暂不直接读取 Photoshop 的 PSD 图层、Illustrator 的 AI 对象、剪映草稿、CAD 图纸或 Blender 场景。悬浮展示不会修改这些工程文件。
+
+| 要做什么 | Windows 10/11 x64 预览版 | macOS 13+ Apple 芯片版 |
+| --- | --- | --- |
+| 打开播放器 | `Start.cmd` 或 `dist/Windows/CursorFlock.exe` | `体验群鼠重建.command` 或 `dist/CursorFlock.app` |
+| 从空白生成五屏长图 | `Long-Image.cmd` | `体验长图跟随.command` |
+| 在其他软件上展示 | `Overlay.cmd` | `体验悬浮展示.command` |
+| 返回播放器 | 双击系统托盘的光标图标 | 点菜单栏光标图标或程序坞图标 |
+| 可选的 Codex 接入 | `Install-Codex.cmd` / `Uninstall-Codex.cmd` | `安装到Codex.command` / `从Codex卸载.command` |
+| 脚本试跑 | `py -3 examples/workflow.py` | `python3 examples/workflow.py` |
+| 平台能力 | WPF + WebView2，已交叉编译，待 Windows 实机验证 | AppKit + WebKit，另有 Apple Vision 本机识别 |
+
+Windows 桌面版需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。程序未签名。Mac 构建使用本地签名，未公证。无需安装 Codex 就能播放。浏览器不提供跨应用悬浮和本机识别。
+
+图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)（[MIT 许可](web/brands/LICENSE.txt)），仅作使用场景举例。商标归各自权利人所有，不代表官方合作或全部客户端已完成直连测试。
+
+<details>
+<summary>更多功能与播放设置</summary>
+
+## 在 Photoshop、Illustrator 或其他软件上展示
+
+打开悬浮入口，或在桌面播放器里点「悬浮展示」。切到目标软件后选择显示内容，拖出画布范围，松手开始。框选时按 Esc 或右键取消。
+
+- **仅鼠标群**保留目标软件自己的画面。真实定位使用可见画布坐标，演示路径仅用于展示。
+- **鼠标和素材**将图片逐步叠加到画布上。长图可边滚动边框选，上一屏收尾时下一屏已经开始绘制。
+- **返回与重新定位**用 Windows 系统托盘或 Mac 菜单栏。切换应用后悬浮画面自动隐藏，切回来恢复。移窗、换文档或缩放后请重新对准。
+
+悬浮期间只比较前台应用身份，不截屏。点击、拖动和滚轮由下面的软件处理。实际编辑由原软件或插件完成，演示不会创建 PSD、修改文档或自动滚动外部窗口。
+
+## 群鼠重建与分层演示
 
 ![64 个指针搭建内置海报](docs/群鼠重建.png)
 
-## v0.3.0 · 群鼠重建
-
 从空白画布开始，指针分组拉出选区、显示实时尺寸、对齐素材，最后撤出画面。默认 24 个，可微调到 1–64 个，也可直接选 8、16、24、40 或 64。动画跟随系统刷新节拍，静态素材和指针图形使用缓存。
 
-- **内置海报**按程序绘制的图层搭建。导入自己的图片时，播放器在本机分析画面纹理，按区域逐块还原。两种演示均为 12 秒，可以暂停、拖动或循环。底部可切换回 20 秒分层演示。
-- **让 AI 调用**时，在完整项目里双击「安装到Codex.command」，新建会话后可直接使用下面的指令。已有图片只需一次 `flock_rebuild`。工作中的预览用 `effect="rebuild"`，进度始终来自实际事件。详见 [AI 接入指南](docs/AI接入.md) 和 [Skill](skills/cursorflock/SKILL.md)。
+在右侧「鼠标群」下拖动「指针大小」，可从 50% 调到 150%，每格 5%。默认 75%，100% 对应旧版大小。右侧回转箭头可恢复默认值。大小在本机记忆，普通演示、长图、实时任务、回放和悬浮展示共用。进入悬浮前可先在播放器调好。
 
-> 用 $cursorflock 和 40 个鼠标，从空白画布重建这张图，给我回放记录。
-
-> 用 $cursorflock 展示这次海报制作，开 64 个鼠标。每次有新预览就用群鼠重建，最后给我成图和回放。
+- **内置海报**按程序绘制的图层搭建。导入自己的图片时，播放器在本机分析画面纹理，按区域逐块还原。普通图片重建为 12 秒，分层演示为 20 秒。长图按高度分屏，自动安排 12–60 秒。内置长图由 37 个独立素材组成，外部成图按纹理区域模拟分层。
 
 ![通过 MCP 调用 40 个指针展示已有成图](docs/成图演示.png)
 
@@ -25,9 +80,7 @@
 
 ![20 分钟任务的 30 秒精华](docs/长任务回放.png)
 
-双击「体验长任务回放.command」就能播放一份 20 分钟、122 个事件的模拟任务。播放器默认剪成 30 秒，保留 26 个节点。切换原始计时可以看每个事件。双击此入口不会安装 MCP 或 Skill。
-
-需要 Codex 主动上报时，在完整项目内双击「安装到Codex.command」，之后在新会话中说「用 $cursorflock 展示这次任务，关键结果出来时更新，结束后给我回放记录」。安装会连接项目里的本地服务和 Skill，请保留项目路径。双击「从Codex卸载.command」可解除连接。详细用法见 [AI 接入与卸载](docs/AI接入.md)。
+Windows 工具包双击 `Replay.cmd`，Mac 双击「体验长任务回放.command」，即可播放一份 20 分钟、122 个事件的模拟任务。播放器默认剪成 30 秒，保留 26 个节点。切换原始计时可以看每个事件。双击此入口不会安装 MCP 或 Skill。
 
 服务也支持其他 MCP 客户端或单独使用命令行。工作流开始时创建记录，重要节点就绪时追加状态，最后标记成功或失败。长期等待期间不需要 AI 为动画反复调用工具。未提供坐标时，鼠标只作状态提示。实时任务 10 秒没有上报时会暂停动画，继续显示上次更新距今的时间。
 
@@ -43,7 +96,7 @@
 
 模拟动画不会生成 PSD，也无法从成品图还原模型内部过程。若要演示实际拆图，请从你的生成服务或插件获取分层步骤和坐标。没有回调时只能显示等待、最终结果或明确标注的演示。
 
-## 快速上手
+## 播放器操作
 
 - Mac 本地版直接打开 `dist/CursorFlock.app`。预编译版本适用 Apple 芯片，目标为 macOS 13 或更高。使用本机临时签名，未做开发者公证。
 - 双击「识别并展示.command」会在新窗口打开示例海报并立即开始本机识别。在终端运行 `./识别并展示.command "你的图片.jpg"` 可使用自己的图片。该入口不依赖 Python，源码包首次运行会调用 Xcode 编译。
@@ -66,9 +119,21 @@
 
 不满 3 秒或有超过 10 秒等待的短任务默认启用讲解节奏。实时模式中的时间是任务计时，不是预计剩余耗时。进度仅使用工作流上报的值。
 
+</details>
+
+<details>
+<summary>开发者文档 · 构建、脚本与事件格式</summary>
+
 ## 本地构建与验证
 
-在已安装 Xcode 的 Mac 上运行以下命令。构建目标与本机处理器一致，生成的应用独立运行。Node 只用于跑事件单元测试。
+Windows 桌面版可用 .NET 8 SDK 在项目根目录构建。首次还原需要访问 NuGet。输出目录内的 WebView2 依赖和 web 目录需随 exe 一起保留。
+
+```powershell
+dotnet build Windows/CursorFlock.csproj -c Release -o dist/Windows
+py -3 examples/workflow.py
+```
+
+在已安装 Xcode 的 Mac 上运行以下命令。构建目标与本机处理器一致，生成的应用独立运行。
 
 ```sh
 ./build.sh
@@ -84,7 +149,7 @@ python3 -m http.server 47863 --bind 127.0.0.1 --directory web
 
 ## 让生成命令自动打开播放器
 
-在项目根目录运行 Python 代码时可以直接导入写入器。在其他项目中可复制 `examples/flock.py`，并用环境变量 `CURSORFLOCK_APP` 指定投放的 .app 路径，也可以把应用移到「应用程序」。每个 Task 都会在当前目录创建一个独立记录。首次写入 start 后通过 macOS open 打开该文件。传入 launch=False 可关闭自动打开。
+在项目根目录运行 Python 代码时可以直接导入写入器。在其他项目中可复制 `examples/flock.py`，并用环境变量 `CURSORFLOCK_APP` 指定本机 .app 或 CursorFlock.exe 的绝对路径。每个 Task 都会在当前目录创建一个独立记录。首次写入 start 后启动对应平台的桌面播放器。传入 launch=False 可关闭自动打开。
 
 下面是接入模板。将 run_pipeline 替换成你实际使用的生成函数。示例按真实回调上报，不填充虚构的中间进度。
 
@@ -128,17 +193,20 @@ def visualize(image_path, run_pipeline):
 - taskId 可省略，提供时整个文件应保持一致。steps 为 1–24 个步骤名称。step 从 0 开始单调递增或保持不变。progress 为 0–100 数字，允许缺省。t 为相对开始时刻的整数毫秒，推荐从 0 开始，最长 24 小时。
 - agents 最多提供 64 个真实定位。每个指针的 id 保持唯一和稳定，label 为可见标签。x、y 和可选的 box=[左,上,宽,高] 均基于原图归一化到 0–1，不能越界。同图省略 agents 沿用上次结果，传空数组或更新图片时清空旧选区。
 - `cursor_count` 为画面上指针总数，可选 1–64 的整数。默认 24，真实定位更多时自动扩容。额外指针仅协助展示，面板单独标明实际定位数。
-- `effect` 可用 `track` 跟随真实坐标，或 `rebuild` 让每张新预览自动重建。两项设置均沿用到下次修改。出现真实定位或错误时优先呈现实际状态。
+- `effect` 可用 `track` 跟随真实坐标、`rebuild` 群鼠重建或 `layers` 分层演示。效果设置均沿用到下次修改。出现真实定位或错误时优先呈现实际状态。
 - image 仅接受 PNG、JPEG、WebP 的 Base64 data URL。建议长边不超过 1600，单张预览编码前不超过 8 MB。整个记录上限 32 MB 或 10000 条。不要在每个位置事件中重复发送同一张图。
 - 已保存的记录可能含完整预览图和标签。共享之前请检查隐私，不要传入令牌、密钥或私有日志。
 
 ## 项目结构
 
 - `web/` 提供离线播放器、示例绘制、事件状态机和鼠标动画。
+- `Windows/` 提供 Windows WPF 和 WebView2 桌面播放器、文件跟随及透明展示。
 - `Sources/` 提供 macOS 文件桥与 Apple Vision 区域检测。
 - `examples/` 包含原创示例图、Python 接入器和模拟工作流。
 - `skills/cursorflock/` 提供可单独使用的 Skill、Python 命令行和标准输入输出 MCP 服务。
 - `Tests/` 包含进度、时间回放、非法事件和状态边界测试。
+
+</details>
 
 本项目独立实现。多指针展示参考 [CursorSwarm](https://github.com/NExind/CursorSwarm)，空白画布协作搭建的灵感来自 [Swarm Rebuild](https://github.com/DhvanilPatel/swarm-cursors) 和 [Joel Califa 的 Swarm](https://califa.github.io/swarm-site/)。CursorFlock 面向本地图片和 AI 事件回放，不读取网页 DOM。本项目代码采用 [MIT 许可](LICENSE)。
 

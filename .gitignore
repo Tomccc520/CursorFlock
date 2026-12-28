@@ -10,3 +10,6 @@ __pycache__/
 .env.*
 node_modules/
 *.pyc
+
+Windows/bin/
+Windows/obj/

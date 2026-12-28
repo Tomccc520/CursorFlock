@@ -83,3 +83,9 @@ test('单图演示持续 12 秒，底层记录没有虚构的生成耗时',()=>{
   assert.equal(reel.frames.at(-1).t,0);
   assert.equal(timeline.rebuildDemo(12000).terminal,true);
 });
+
+test('大小默认缩至原来的 75%，有效范围按 5% 步进，异常偏好不影响播放',()=>{
+  for(const n of [null,undefined,'',0,49,151,NaN,'bad'])assert.equal(swarm.pointerSize(n),75);
+  for(const n of [50,'75',100,125,150])assert.equal(swarm.pointerSize(n),Number(n));
+  assert.equal(swarm.pointerSize(82),80);
+});

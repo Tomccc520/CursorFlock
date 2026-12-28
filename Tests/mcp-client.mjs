@@ -12,13 +12,14 @@ import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const timeline=createRequire(import.meta.url)(resolve('web/timeline.js'));
+const python=process.platform==='win32'?'python':'python3';
 const input=resolve('skills/cursorflock/scripts/bridge.py');
 const workspace=await mkdtemp(resolve('.build/test-mcp-'));
 const env={...process.env,CURSORFLOCK_TASK_DIR:workspace,CURSORFLOCK_NO_OPEN:'1'};
 /** 使用独立子进程模拟客户端在不同会话中重连。 */
 async function connect(){
   const client=new Client({name:'cursorflock-integration',version:'1.0'});
-  await client.connect(new StdioClientTransport({command:'python3',args:[input,'--stdio'],env}));
+  await client.connect(new StdioClientTransport({command:python,args:[input,'--stdio'],env}));
   return client;
 }
 /** 只将经过标准 SDK 校验的调用结果交给断言。 */
@@ -39,23 +40,32 @@ try {
   assert.ok(single.frames.at(-1).presentation);
   assert.equal(timeline.reelFor(single,'real').duration,12000);
   assert.equal((await invoke(b,'flock_status',{task_id:show.task_id})).state,'done');
+  const layered=await invoke(a,'flock_rebuild',{image_path,effect:'layers',cursor_count:40,overlay:true});
+  assert.equal(layered.player,'record_only');
+  await invoke(a,'flock_rebuild',{image_path,overlay:'true'},true);
+  const layers=timeline.read(await readFile(layered.record,'utf8'));
+  assert.equal(layers.frames[1].effect,'layers');
+  assert.ok(layers.frames[1].presentation);
+  await invoke(a,'flock_rebuild',{image_path,effect:'track'},true);
   await invoke(a,'flock_rebuild',{image_path,cursor_count:65},true);
   await invoke(a,'flock_rebuild',{image_path:resolve('README.md')},true);
-  const work=await invoke(a,'flock_start',{title:'新预览',steps:['绘制'],effect:'rebuild',cursor_count:40});
+  const work=await invoke(a,'flock_start',{title:'新预览',overlay:true,steps:['绘制'],effect:'rebuild',cursor_count:40});
   const params={task_id:work.task_id,step:0,message:'排版'};
   const agents=Array.from({length:64},(_,i)=>({id:String(i),x:i/64,y:.5,label:'块'+i}));
-  await invoke(b,'flock_update',{...params,agents,cursor_count:64});
+  await invoke(b,'flock_update',{...params,agents,cursor_count:64,focus_y:.64});
+  await invoke(b,'flock_update',{...params,focus_y:1.2},true);
   await invoke(b,'flock_update',{...params,agents:[...agents,agents[0]]},true);
   await invoke(a,'flock_finish',{task_id:work.task_id,outcome:'done',message:'完成',image_path});
   const latest=timeline.read(await readFile(work.record,'utf8'));
   assert.equal(latest.frames[1].agents.length,64);
+  assert.equal(latest.frames[1].focusY,.64);assert.equal(latest.frames[2].focusY,undefined);
   assert.equal(latest.frames[2].cursorCount,64);
   assert.ok(timeline.canBuild(latest.frames[2]));
   const left=await invoke(a,'flock_start',{title:'海报',steps:['分析','定位','复核'],image_path:resolve('examples/orange.jpg')});
   const right=await invoke(b,'flock_start',{title:'另一任务',steps:['创建','输出']});
   assert.notEqual(left.task_id,right.task_id);
   assert.equal(left.player,'record_only');
-  assert.equal((await stat(left.record)).mode&0o777,0o600);
+  if(process.platform!=='win32')assert.equal((await stat(left.record)).mode&0o777,0o600);
   const id={task_id:left.task_id};
   const point={id:'title',label:'标题',x:.2,y:.15,box:[.05,.08,.9,.19]};
   await invoke(a,'flock_update',{...id,step:1,message:'定位',agents:[point],highlight:true});
@@ -64,13 +74,13 @@ try {
   await a.close();
   const recovered=await invoke(b,'flock_status',id);
   assert.equal(recovered.events,32);assert.equal(recovered.progress,null);
-  assert.equal((await invoke(b,'flock_open',id)).player,'record_only');
+  assert.equal((await invoke(b,'flock_open',{...id,overlay:true})).player,'record_only');
   await invoke(b,'flock_update',{...id,step:2,message:'复核结果',progress:92});
   for(const change of [{step:0},{progress:1},{agents:[{...point,x:5}]},{agents:[{...point,box:[.2,.2,.9,.9]}]},
     {agents:[point,point]},{image_path:resolve('README.md')},{task_id:'../a'},{other:1}])
     await invoke(b,'flock_update',{...id,step:2,message:'无效',...change},true);
   await invoke(b,'flock_finish',{task_id:right.task_id,outcome:'error',message:'主动停止'});
-  const report=JSON.parse(execFileSync('python3',[input,'flock_finish',JSON.stringify({...id,outcome:'done',message:'完成'})],{env,encoding:'utf8'}));
+  const report=JSON.parse(execFileSync(python,[input,'flock_finish',JSON.stringify({...id,outcome:'done',message:'完成'})],{env,encoding:'utf8'}));
   assert.equal(report.events,34);
   await invoke(b,'flock_finish',{...id,outcome:'done',message:'重复'},true);
   const l=timeline.read(await readFile(left.record,'utf8')),r=timeline.read(await readFile(right.record,'utf8'));
