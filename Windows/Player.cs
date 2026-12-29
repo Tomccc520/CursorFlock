@@ -357,26 +357,18 @@ namespace CursorFlock
             if(file.FullName.StartsWith(@"\\") || (file.Attributes & FileAttributes.ReparsePoint)!=0 || file.Length>Limit)
                 throw new IOException("请选择 32 MB 内的本地普通文件");
             string ext=file.Extension.ToLowerInvariant().TrimStart('.');
-            // CAD 文本仅传给离线页面，保持原图纸不变。
-            if(ext=="dxf"){
-                if(file.Length>8*1024*1024)throw new IOException("DXF 图纸不能超过 8 MB");
-                Send(new {action="dxf",name=file.Name,text=File.ReadAllText(file.FullName,Encoding.UTF8),count});
+            // 共享离线读取入口，Figma 清单按设计对象处理，保留图纸和剪辑各自的上限。
+            if(ext=="dxf"||ext=="pptx"||ext=="json"){
+                bool design=ext=="pptx"||file.Name.EndsWith(".flockfig.json",StringComparison.OrdinalIgnoreCase);
+                string action=ext=="dxf"?"dxf":design?"design":"cut";
+                if(action=="dxf"&&file.Length>8*1024*1024)throw new IOException("DXF 图纸不能超过 8 MB");
+                if(action=="cut"&&file.Length>16*1024*1024)throw new IOException("时间轴文件不能超过 16 MB");
+                string text=ext=="pptx"?Convert.ToBase64String(File.ReadAllBytes(file.FullName)):File.ReadAllText(file.FullName,Encoding.UTF8);
+                Send(new {action,name=file.Name,text,count});
                 return;
             }
-            // 在剪辑草稿之前区分 Figma 插件清单，避免混用两个 JSON 协议。
-            if(ext=="pptx"||file.Name.EndsWith(".flockfig.json",StringComparison.OrdinalIgnoreCase)){
-                var payload=ext=="pptx"?Convert.ToBase64String(File.ReadAllBytes(file.FullName)):File.ReadAllText(file.FullName,Encoding.UTF8);
-                Send(new {action="design",name=file.Name,text=payload,count});
-                return;
-            }
-            if(ext=="json"){
-                if(file.Length>16*1024*1024)throw new IOException("时间轴文件不能超过 16 MB");
-                Send(new {action="cut",name=file.Name,text=File.ReadAllText(file.FullName,Encoding.UTF8),count});
-                return;
-            }
-            if(ext=="ai"){StartPhotoshop(file.FullName,count>0?count:48,true,true);return;}
-            if(ext=="psd"&&Array.IndexOf(args,"--player")<0&&Array.IndexOf(args,"--overlay")<0){
-                StartPhotoshop(file.FullName,count>0?count:48,true);
+            if(ext=="ai"||(ext=="psd"&&Array.IndexOf(args,"--player")<0&&Array.IndexOf(args,"--overlay")<0)){
+                StartPhotoshop(file.FullName,count>0?count:48,true,ext=="ai");
                 return;
             }
             if(ext=="jpg")ext="jpeg";

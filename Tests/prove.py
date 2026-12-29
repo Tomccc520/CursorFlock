@@ -79,9 +79,85 @@ def lifecycle():
     prove("终态关闭",valid+[kind>=2],Not(accepted))
 
 
+def source_indices():
+    """帧序号严格递增。lookup 已证明返回最后一个不大于目标的下标。"""
+    i,n,k,source,prev,nxt = Ints("i n k source prev nxt")
+    ordered = [n>0,0<=i,i<n,0<=k,prev<source,source<nxt]
+    prove("完整回放直接命中",ordered+[source==i,i==k],And(prev<k,source==k,k<nxt))
+    # prev 和 nxt 分别代表左右所有其他序号的上界和下界。
+    prove("精华版没有命中时左右均不匹配",ordered+[source<=k,k<nxt,source!=k],And(prev<k,source<k,nxt>k))
+    prove("早于首个保留事件",[k>=0,nxt>k,source>=nxt],source!=k)
+    start,t=Ints("origin previous")
+    elapsed=start+t+1300-start
+    prove("补时与起始偏移无关",[t>=0,t<=86400000-1300],And(elapsed-t==1300,elapsed<=86400000))
+
+
+def clip_windows():
+    """剪映轨道非降，证明结束时刻有序、二分收敛、截断补位不改变显示前缀。"""
+    a,b,c=Reals("a b c")
+    # 毫秒归一化至千分刻度，末尾哨兵是 950。
+    prove("相邻片段的结束时刻不倒退",[0<=a,a<=b,b<=c,c<=950],
+          If(a+35>b,a+35,b)<=If(b+35>c,b+35,c))
+    lo,hi,r,n=Ints("lo hi completed size")
+    bounds=[0<=r,r<=n,n<=5000]
+    prove("首个未结束片段的初始区间",bounds,And(0<=r,r<=n))
+    inv=bounds+[0<=lo,lo<=r,r<=hi,hi<=n]
+    mid=(lo+hi)/2
+    left,right=If(mid<r,mid+1,lo),If(mid<r,hi,mid)
+    prove("二分跳过已结束前缀",inv+[lo<hi],
+          And(lo<=mid,mid<hi,lo<=left,left<=r,r<=right,right<=hi,right-left<hi-lo))
+    prove("结束边界允许等于数组长度",inv+[lo>=hi],lo==r)
+    leads,extras,later=Ints("leads extras later")
+    prove("被裁掉的补位不可能回到前八",[leads>=1,extras>=0,leads+extras>=8,later>=0],
+          leads+later+extras>=8)
+    prove("已有八个主指针后无需继续分配",[leads==8,later>=0],leads+later>=8)
+
+
+def geometry_and_clocks():
+    """连续模型验证 CAD 单轴边界、PS 回执上限及 PPT 页码。"""
+    x,r,w=Reals("x r w")
+    start=If(x<=1-w,x,1-w)
+    prove("归一化细线选框包含原线段",[0<=x,x<=r,r<=1,0<w,w<=1,w>=r-x],
+          And(0<=start,start<=x,r<=start+w,start+w<=1))
+    elapsed,waited,step,ceiling=Reals("elapsed waited step ceiling")
+    requested=elapsed+step
+    after=If(requested<=ceiling,requested,ceiling)
+    wait=waited+(requested-after)
+    prove("回执等待期间时钟总量守恒",[0<=elapsed,elapsed<=ceiling,waited>=0,step>=0],
+          And(elapsed<=after,after<=ceiling,wait>=waited,after+wait==elapsed+waited+step,
+              Implies(elapsed==ceiling,wait==waited+step)))
+    n,i=Ints("pages floor_page")
+    p=Reals("page_position")[0]
+    page=If(i<n,i,n-1)
+    prove("整页边界及最后一页",[n>=1,n<=60,0<=p,p<=n,i<=p,p<i+1],
+          And(0<=page,page<n,0<=p-page,p-page<=1,Implies(p==n,And(page==n-1,p-page==1)),
+              Implies(And(i==p,i<n),p-page==0)))
+
+
+def cursor_alignment():
+    """在相同缩放和时间下，抓取前的混合坐标随镜头等量平移，端点与手柄连续。"""
+    start,grip,u,delta,origin,width,travel=Reals("preview grip fraction pan origin width travel")
+    valid=[0<=u,u<=1,0<=origin,width>0,origin+width<=1,travel>=0]
+    mix=u*u*(3-2*u)
+    x=grip+(start-grip)*mix
+    prove("手柄交接不跳变",valid,And(Implies(u==0,x==grip),Implies(u==1,x==start),
+          Implies(start>=grip,And(grip<=x,x<=start)),Implies(start<grip,And(start<=x,x<=grip))))
+    shifted=(grip+delta)+((start+delta)-(grip+delta))*mix
+    prove("平移不改变手柄过渡",valid,shifted==x+delta)
+    sign=If(origin+width/2>1/2,1,-1)
+    prove("镜头过中线不改变拖入方向",valid+[travel>0],
+          And((grip+delta+sign*travel)-(grip+sign*travel)==delta,
+              Implies(origin+width/2<=1/2,grip+delta+sign*travel<grip+delta),
+              Implies(origin+width/2>1/2,grip+delta+sign*travel>grip+delta)))
+
+
 if __name__ == "__main__":
     lookup()
     digest()
     visuals()
     lifecycle()
+    source_indices()
+    clip_windows()
+    geometry_and_clocks()
+    cursor_alignment()
     print(f"通过 {checks} 个证明条件，反例求解均为 unsat")

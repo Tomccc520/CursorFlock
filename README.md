@@ -2,9 +2,9 @@
 
 *Turn AI Work into Visual Stories.*
 
-**v0.7.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-mac-arm64.zip)
+**v0.7.1**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-mac-arm64.zip)
 
-**[浏览 12 个案例与 10 段视频](examples/README.md)** · [Gitee 镜像](https://gitee.com/tomdac/CursorFlock) · [下载离线体验包](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-web.zip) · [PSD、AI、Blender 和剪辑素材](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip)
+**[浏览 12 个案例与 10 段视频](examples/README.md)** · [Gitee 镜像](https://gitee.com/tomdac/CursorFlock) · [下载离线体验包](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-web.zip) · [PSD、AI、Blender 和剪辑素材](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip)
 
 **AI 负责制作真实源文件，CursorFlock 负责把制作过程可视化。**
 
@@ -16,7 +16,7 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 
 **试试 CAD 回放**　打开桌面版或解压离线体验包后打开 `web/index.html`，拖入 `examples/apartment.dxf` 或 `examples/camera.dxf`。Windows 和 Mac 均无需安装 CAD。播放器按图层绘制二维线稿，无法直接读取 DWG。
 
-**新版演示 · 每段 30 秒**　[CAD 住宅户型图](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-apartment-30s.mp4) · [CAD 相机](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-cad-30s.mp4) · [PowerPoint](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-pptx-30s.mp4) · [Figma 模拟画框](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-figma-sample-30s.mp4)
+**案例演示 · 每段 30 秒**　[CAD 住宅户型图](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-apartment-30s.mp4) · [CAD 相机](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-cad-30s.mp4) · [PowerPoint](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-pptx-30s.mp4) · [Figma 模拟画框](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-figma-sample-30s.mp4)
 
 比如做一张分层海报，AI 调用支持 PSD 的设计工具制作并保存可编辑的源文件。每当 AI 完成背景、放入商品或排好标题，就把进度、预览图和选区发给 CursorFlock。你能看到鼠标群跟着这些步骤在画布上工作，完成后还能回放。
 
@@ -26,11 +26,12 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 
 ![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
 
-### v0.7.0 使用提示
+### v0.7.1 使用提示
 
-[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-photoshop.mp4)
+[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-photoshop.mp4)
 
-- **新增文件回放**　DXF、PPTX 和 Figma 图层清单都能在播放器中打开。底栏可选整份播放 15、30 或 60 秒，切换时保留进度。多页 PPT 可直接选页，逐页记住隐藏的对象。点「AI 提示词」复制对应请求。
+- **本次优化**　图层列表在长任务中跳转更快，剪映密集轨道减少重复计算。PS 与播放器共用光标抓取落点和拖入方向。修复了导入记录补时间时偏移累加、CAD 边缘细线选框越界的问题。[性能对照与验证记录](docs/性能与验证.md)
+- **文件回放**　DXF、PPTX 和 Figma 图层清单都能在播放器中打开。底栏可选整份播放 15、30 或 60 秒，切换时保留进度。多页 PPT 可直接选页，逐页记住隐藏的对象。点「AI 提示词」复制对应请求。
 
 - **PS 协作回放**　主指针按图层分工，粉色对齐虚线跟随操作点。辅助指针沿弧线移动，等待 PS 确认时仍会活动。右侧「选区边框」控制对齐线，「移动轨迹」控制彩色拖尾。
 - **更新提醒**　从 v0.5.0 开始，正常打开 Mac 或 Windows 播放器时，每 24 小时最多自动查询一次本项目的 GitHub 正式版。右下角会显示「新版 v…」，点开可前往发布页。点击「检查更新」可手动查询，也可在面板里关闭自动检查。v0.4.0 及更早版本请先从上方链接手动更新一次。
@@ -157,7 +158,7 @@ AI 使用自己的设计工具制作和交付文件。CursorFlock 的 **PS 跟�
 
 ## Windows 与 Mac 快速上手
 
-**直接体验**　下载 [v0.7.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.7.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
+**直接体验**　下载 [v0.7.1 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.7.1)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
 
 PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。AI 文件请使用 Illustrator 桌面回放，剪映请使用轨道回放。Blender 工程请使用独立回放脚本。CAD 支持 8 MB 内的 UTF-8 文本 DXF。PPTX 和 Figma 插件清单的上限为 32 MB。
 

@@ -19,6 +19,7 @@ import re
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -152,6 +153,16 @@ def local_open(path, flags):
     return os.open(path,flags|os.O_BINARY,0o600)
 
 
+@contextmanager
+def local_reader(path, limit, message, allow_empty=False):
+    """从同一只读句柄检查普通文件及大小，异常或提前返回时也关闭文件。"""
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        info=os.fstat(fp.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size>limit or (not allow_empty and not info.st_size):
+            raise ValueError(message)
+        yield fp
+
+
 def lock_record(fp):
     """在记录上限外锁一个字节，不阻挡 Windows 播放器读取正文。关闭文件时解锁。"""
     if WINDOWS:
@@ -167,11 +178,7 @@ def encode_image(name):
     path = Path(name)
     if not path.is_absolute() or path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"):
         raise ValueError("image_path 需要本机 PNG、JPEG 或 WebP 绝对路径")
-    fd = local_open(path,os.O_RDONLY)
-    with os.fdopen(fd,"rb") as fp:
-        attr = os.fstat(fp.fileno())
-        if not stat.S_ISREG(attr.st_mode) or attr.st_size > 8*1024*1024:
-            raise ValueError("预览图应为 8 MB 内的普通文件")
+    with local_reader(path,8*1024*1024,"预览图应为 8 MB 内的普通文件",allow_empty=True) as fp:
         data = fp.read(8*1024*1024+1)
     if len(data)>8*1024*1024:
         raise ValueError("预览图超出上限")
@@ -274,6 +281,13 @@ def launch(path, overlay=False, cursors=None, photoshop=False, live=False, illus
         return "open_failed"
 
 
+def collaborative_player(args,path,default_count,**options):
+    """协作回放只在请求打开时启动，未安装播放器时不报告已启动。"""
+    count=args.get("cursor_count",default_count)
+    status=launch(path,cursors=count,collaboration=True,**options) if args.get("open_player",True) else "not_opened"
+    return dict(cursor_count=count,player="not_opened" if status=="record_only" else status)
+
+
 def present_illustrator(args):
     """只校验本机文件头，画板内容和可见性由 Illustrator 在副本内处理。"""
     path=Path(args["image_path"])
@@ -281,16 +295,11 @@ def present_illustrator(args):
         raise ValueError("AI 需要本机绝对路径")
     if args.get("overlay") or args.get("photoshop") or not args.get("collaboration",True):
         raise ValueError(".ai 使用 Illustrator 协作回放，请勿指定普通悬浮、PS 回放或关闭协作")
-    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
-        attr=os.fstat(fp.fileno())
-        if not stat.S_ISREG(attr.st_mode) or not 0<attr.st_size<=32*1024*1024:
-            raise ValueError("请选择 32 MB 内的本地 AI 文件")
+    with local_reader(path,LIMIT,"请选择 32 MB 内的本地 AI 文件") as fp:
         if not fp.read(16).startswith((b"%PDF-",b"%!PS-Adobe")):
             raise ValueError("无法识别 .ai 文件头，请在 Illustrator 中打开后点 AI 回放")
-    count=args.get("cursor_count",48)
-    status=launch(path,cursors=count,illustrator=True,collaboration=True) if args.get("open_player",True) else "not_opened"
-    return {"source":str(path),"presentation":True,"effect":"illustrator","cursor_count":count,
-            "player":"not_opened" if status=="record_only" else status,"validation":"header_only","requires_calibration":True}
+    return dict(source=str(path),presentation=True,effect="illustrator",validation="header_only",
+                requires_calibration=True,**collaborative_player(args,path,48,illustrator=True))
 
 
 def present_psd(args):
@@ -298,10 +307,7 @@ def present_psd(args):
     path=Path(args["image_path"])
     if not path.is_absolute():
         raise ValueError("PSD 需要本机绝对路径")
-    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
-        attr=os.fstat(fp.fileno())
-        if not stat.S_ISREG(attr.st_mode) or attr.st_size>32*1024*1024:
-            raise ValueError("请选择 32 MB 内的本地 PSD 文件")
+    with local_reader(path,LIMIT,"请选择 32 MB 内的本地 PSD 文件",allow_empty=True) as fp:
         header=fp.read(26)
     if len(header)!=26 or header[:6]!=b"8BPS\x00\x01" or header[22:]!=b"\x00\x08\x00\x03":
         raise ValueError("请提供 RGB 8 位 PSD 文件")
@@ -324,10 +330,7 @@ def present_design(args):
     is_ppt=path.suffix.lower()==".pptx"
     if not path.is_absolute() or not (is_ppt or path.name.lower().endswith(".flockfig.json")):
         raise ValueError("请传入本机 PPTX 或 .flockfig.json 的绝对路径")
-    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
-        info=os.fstat(fp.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=LIMIT:
-            raise ValueError("请选择 32 MB 内的本地普通文件")
+    with local_reader(path,LIMIT,"请选择 32 MB 内的本地普通文件") as fp:
         if is_ppt:
             try:
                 with zipfile.ZipFile(fp) as doc:
@@ -343,10 +346,8 @@ def present_design(args):
                 raise ValueError("无法读取 Figma 对象清单") from None
             if not isinstance(data,dict) or data.get("format")!="cursorflock-figma-v1" or not isinstance(data.get("layers"),list) or not 1<=len(data["layers"])<=256:
                 raise ValueError("请用 CursorFlock 插件导出画框")
-    count=args.get("cursor_count",34)
-    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
-    return dict(effect="pptx_objects" if is_ppt else "figma_layers",duration=30,cursor_count=count,
-                validation="structure_only",player="not_opened" if status=="record_only" else status)
+    return dict(effect="pptx_objects" if is_ppt else "figma_layers",duration=30,
+                validation="structure_only",**collaborative_player(args,path,34))
 
 
 def present_cad(args):
@@ -355,17 +356,11 @@ def present_cad(args):
     if not path.is_absolute() or path.suffix.lower()!=".dxf":
         raise ValueError("请传入本机文本 DXF 的绝对路径")
     limit=8*1024*1024
-    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
-        info=os.fstat(fp.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=limit:
-            raise ValueError("请选择 8 MB 内的文本 DXF")
+    with local_reader(path,limit,"请选择 8 MB 内的文本 DXF") as fp:
         raw=fp.read(limit+1)
     if len(raw)>limit or b"\x00" in raw or not re.search(r"(?m)^[ \t]*2[ \t]*\r?\n[ \t]*ENTITIES[ \t]*\r?$",raw.decode("utf-8-sig")):
         raise ValueError("请选择含 ENTITIES 段的 UTF-8 文本 DXF")
-    count=args.get("cursor_count",34)
-    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
-    return dict(effect="cad_layers",duration=30,cursor_count=count,validation="section_only",
-                player="not_opened" if status=="record_only" else status)
+    return dict(effect="cad_layers",duration=30,validation="section_only",**collaborative_player(args,path,34))
 
 
 def find_blender():
@@ -419,10 +414,7 @@ def present_cut(args):
     if not path.is_absolute() or not (path.name.lower() in ("draft_info.json","draft_content.json") or path.name.lower().endswith(".flockcut.json")):
         raise ValueError("请指定本机明文草稿或 .flockcut.json 的绝对路径")
     limit=16*1024*1024
-    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
-        info=os.fstat(fp.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=limit:
-            raise ValueError("请选择 16 MB 内的本地时间清单")
+    with local_reader(path,limit,"请选择 16 MB 内的本地时间清单") as fp:
         try:
             raw=fp.read(limit+1)
             if len(raw)>limit:
@@ -453,10 +445,8 @@ def present_cut(args):
             end=max(end,start+duration)
     if not clips:
         raise ValueError("时间轴为空")
-    count=args.get("cursor_count",48)
-    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
-    return {"effect":"cut_timeline","tracks":lanes,"clips":clips,"end_us":end,"cursor_count":count,
-            "requires_calibration":True,"player":"not_opened" if status=="record_only" else status}
+    return dict(effect="cut_timeline",tracks=lanes,clips=clips,end_us=end,
+                requires_calibration=True,**collaborative_player(args,path,48))
 
 
 def invoke(name,args):
@@ -589,7 +579,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.7.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.7.1"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

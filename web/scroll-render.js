@@ -234,7 +234,7 @@ class ScrollRenderer {
         // 协作回放只画临时的放置预览。原稿像素和图层提交时间保持不变。
         if(role&&job.sprite&&role!=='文字'&&role!=='配色'){
           c.globalAlpha*=f;
-          const box=Crew.pixelPose(role,[l,t,bw,bh],f,view.right,view.bottom,view.film?job.box:undefined).box;
+          const box=Crew.pixelPose(role,[l,t,bw,bh],f,view.right,view.bottom,job.box).box;
           c.translate(box[0],box[1]);c.scale(box[2]/bw,box[3]/bh);c.translate(-l,-t);
         }else{
           c.beginPath();c.rect(l,t,bw*f,role==='文字'?bh:bh*f);c.clip();
@@ -324,7 +324,7 @@ class ScrollRenderer {
       const clock=this.motionClock??progress*(this.image.duration||spec.duration);
       let view=p.overlay==='pointers'?{x:this.x,y:this.y-top*this.h/spec.visible,w:this.w,h:this.h/spec.visible,spec:{visible:1}}:
         Crew.camera(this,progress,q,jobs,done,top);
-      if(this.projection)view={...this.fitPhotoshop(view,progress),film:true};
+      if(this.projection)view=this.fitPhotoshop(view,progress);
       const duration=this.movieDuration||this.image.duration||spec.duration;
       Object.assign(view,{crew:true,right:p.w,bottom:p.h,msPerUnit:duration*.839/spec.count});
       if(this.projection){

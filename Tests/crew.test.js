@@ -225,30 +225,33 @@ property('协作回放降档只隐藏多余编号，保留的指针沿原轨迹�
   }
 });
 
-test('PS 预选、操作、松手在同一位置交接，镜头跨过中心也不翻转拖入方向',()=>{
+property('PS 预选、操作、松手在同一位置交接，镜头跨过中心也不翻转拖入方向',(int,i)=>{
   const script=['swarm','layers','crew'].map(file=>fs.readFileSync(require.resolve('../web/'+file+'.js'),'utf8')).join('\n');
   const crew=vm.runInNewContext(script+'\nCrew');
-  const view={x:0,y:0,w:1000,h:800,right:1000,bottom:800,spec:{visible:1},film:true};
+  const w=i?720+int(1400):1000,h=i?600+int(850):800;
+  const view={x:0,y:0,w,h,right:w,bottom:h,spec:{visible:1},film:true};
   const job={id:3,box:[.2,.2,.6,.6],start:.3,end:.6};
   /** 固定同一份素材与时间，单独移动镜头。 */
-  function at(q,offset=0){
-    return crew.targets([job],q,{...view,x:offset,y:offset},new Set(),{width:1000,height:800},8,q*4000)[0];
+  function at(q,offset=0,film=true){
+    return crew.targets([job],q,{...view,film,x:offset,y:offset},new Set(),{width:w,height:h},8,q*4000)[0];
   }
   for(const label of ['主视觉','拖动','缩放','文字','对齐','配色']){
     job.label=label;
     for(const q of [.3,.6]){
       const a=at(q),b=at(q===.3?q-1e-7:q+1e-7);
       assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<.01,label);
+      assert.deepEqual(b,at(q===.3?q-1e-7:q+1e-7,0,false));
     }
     for(const q of [.15,.36,.61]){
       const a=at(q,-1),b=at(q,1);
+      assert.deepEqual(a,at(q,-1,false));assert.deepEqual(b,at(q,1,false));
       assert.ok(Math.abs(b.x-a.x-2)<.01&&Math.abs(b.y-a.y-2)<.01,label);
     }
   }
 });
 
 
-test('PS 协作回放和播放器在同一时刻显示相同的分工标签与辅助轨迹',()=>{
+property('PS 协作回放和播放器在同一时刻显示相同的分工标签与辅助轨迹',(int,i)=>{
   const script=['swarm','layers','crew'].map(file=>fs.readFileSync(require.resolve('../web/'+file+'.js'),'utf8')).join('\n');
   const crew=vm.runInNewContext(script+'\nCrew');
   const jobs=['主视觉','标题','橙片'].map((label,id)=>({id,label,start:.3,end:.6,box:[.05+.3*id,.2,.23,.2]}));
@@ -263,7 +266,8 @@ test('PS 协作回放和播放器在同一时刻显示相同的分工标签与�
     crew.paint(p,agents,{count:48,visible,labels:true},clock,1,1,0,[0,0,p.w,p.h]);
     return {labels,arrows,agents};
   }
-  for(const time of [0,667,1250,3400,9980])for(const q of [.12,.45])for(const visible of [24,48]){
+  const times=i?[int(60001)]:[0,667,1250,3400,9980];
+  for(const time of times)for(const q of i?[.12+int(480)/1000]:[.12,.297,.45])for(const visible of i?[24+int(25)]:[24,48]){
     const ps=sample(true,q,time,visible);
     assert.deepEqual(ps,sample(false,q,time,visible));
     assert.deepEqual(ps.labels.map(a=>a[0]),['AI 01   置入主图','AI 02   打字','AI 03   拖动细节']);
@@ -271,7 +275,7 @@ test('PS 协作回放和播放器在同一时刻显示相同的分工标签与�
   }
 });
 
-test('PS 原生分批回放沿用协作预选，待处理的标题沿文字基线移动',()=>{
+property('PS 原生分批回放沿用协作预选，待处理的标题沿文字基线移动',(int,i)=>{
   const pass=new Pass('商品','.1,.1,.3,.5;0,1;标题:.6,.5,.3,.2',48);
   const config={collaboration:true,studio:true,count:48};
   const painter={w:1000,h:800,draw(view){
@@ -283,7 +287,7 @@ test('PS 原生分批回放沿用协作预选，待处理的标题沿文字基�
     assert.equal(title.x,pos.x);
     assert.equal(title.y,.5+.2*.84);
   }};
-  for(const time of [900,970,1070])pass.draw(painter,time,config,()=>assert.fail('尚未到换层时间'));
+  for(const time of i?[900,901+int(80),990+int(80)]:[900,970,1070])pass.draw(painter,time,config,()=>assert.fail('尚未到换层时间'));
 });
 
 property('分层回放借用重建弧线，转弯持续移动，降档不改落点，拖尾来自同一条轨迹',int=>{
@@ -310,20 +314,21 @@ property('分层回放借用重建弧线，转弯持续移动，降档不改落�
   assert.deepEqual(Crew.replayHelpers(w,h,40,time,block,1,area,true),[]);
 });
 
-test('回放只显示一组主光标对齐线，框选和移动轨迹两个开关互相独立',()=>{
-  const agents=[{id:1,label:'标题',active:true,x:200,y:100},{id:2,label:'商品',active:true,x:610,y:400}];
+property('回放只显示一组主光标对齐线，框选和移动轨迹两个开关互相独立',(int,i)=>{
+  const x=i?100+int(300):200,y=i?60+int(300):100;
+  const agents=[{id:1,label:'标题',active:true,x,y},{id:2,label:'商品',active:true,x:610,y:400}];
   for(const boxes of [true,false])for(const trails of [true,false]){
     const lines=[],tails=[];
     const p={w:900,h:600,hits:[],overlay:'film',pointerScale(){return 1;},cursor(){},
       c:{save(){},restore(){},globalAlpha:1,translate(){},scale(){}},
       crosshair(...args){lines.push(args);},trail(...args){tails.push(args);}};
     Crew.paint(p,agents,{count:32,boxes,trails},1900,1,1,0,[150,0,600,600]);
-    assert.deepEqual(lines,boxes?[[200,100,'#f768c2']]:[]);
+    assert.deepEqual(lines,boxes?[[x,y,'#f768c2']]:[]);
     assert.equal(tails.length>0,trails);
   }
 });
 
-test('Illustrator 从多选快速切换到单选时立即移除旧对象，PS 仍保留最近操作',()=>{
+property('Illustrator 从多选快速切换到单选时立即移除旧对象，PS 仍保留最近操作',(int,i)=>{
   const art=shapes(),live=new Pass.Follow(48);
   live.collaboration=true;
   live.illustrator=true;
@@ -337,9 +342,11 @@ test('Illustrator 从多选快速切换到单选时立即移除旧对象，PS �
   }
   const full=selected(art,0);
   assert.equal(full.length,6);
-  assert.deepEqual(selected([art[1]],560).map(p=>p.slot),[full[1].slot]);
-  assert.deepEqual(selected([art[2]],1120).map(p=>p.slot),[full[2].slot]);
-  assert.deepEqual(selected([],1200),[]);
+  const first=i?int(6):1,second=(first+1+(i?int(5):0))%6;
+  const a=i?1+int(650):560,b=a+(i?1+int(650):560);
+  assert.deepEqual(selected([art[first]],a).map(p=>p.slot),[full[first].slot]);
+  assert.deepEqual(selected([art[second]],b).map(p=>p.slot),[full[second].slot]);
+  assert.deepEqual(selected([],b+80),[]);
   const ps=new Pass.Follow(48);
   ps.observe('标题','0,0,.2,.2;1;view;1',0);
   ps.observe('产品','.5,.5,.2,.2;2;view;2',560);

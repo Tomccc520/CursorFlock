@@ -70,3 +70,15 @@ test('桌面包、MCP 服务与 README 下载地址使用同一版本',()=>{
   for(const name of ['windows-x64.zip','mac-arm64.zip','photoshop.mp4','illustrator.mp4','blender-30s.mp4','capcut-30s.mp4','web.zip','pptx-30s.mp4','figma-sample-30s.mp4','apartment-30s.mp4','cad-30s.mp4'])
     assert.ok(source('README.md').includes('/releases/download/v'+version+'/CursorFlock-'+version+'-'+name));
 });
+
+require('./generate')('稳定版按三段数值排序，关闭自动检查、时间回拨和日界均遵守缓存约定',int=>{
+  const a=[int(10),int(999),int(999)],b=[...a];
+  b[int(3)]=int(999);
+  // 使用三位定长字符串作为与生产数值比较独立的参照。
+  const key=v=>v.map(x=>String(x).padStart(3,'0')).join('');
+  assert.equal(updates.newer('v'+a.join('.'),b.join('.')),key(a)>key(b));
+  assert.equal(updates.newer(a.join('.')+'-beta',b.join('.')),false);
+  const checked=1700000000000+int(1e9);
+  for(const auto of [false,true])for(const age of [-1,0,86399999,86400000,int(3e8)-1e8])
+    assert.equal(updates.due({auto,checked},checked+age),auto&&(age<0||age>=86400000));
+});

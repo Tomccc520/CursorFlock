@@ -125,8 +125,10 @@ const Dxf=(()=>{
       }
       if(!length)continue;
       const id=jobs.length;
-      jobs.push({id,label,strokes,length,color:colors[id%colors.length],
-        box:[l/width,t/height,Math.max(.01,r-l)/width,Math.max(.01,b-t)/height]});
+      // 贴边细线的最小选框向画布内扩展，笔尖仍使用原始坐标。
+      const w=Math.min(1,Math.max(.01,r-l)/width),h=Math.min(1,Math.max(.01,b-t)/height);
+      const box=[Math.max(0,Math.min(l/width,1-w)),Math.max(0,Math.min(t/height,1-h)),w,h];
+      jobs.push({id,label,strokes,length,color:colors[id%colors.length],box});
     }
     if(!jobs.length)throw Error('图纸只包含零长度线段');
     const span=Math.min(4,jobs.length),units=jobs.length-1+span;

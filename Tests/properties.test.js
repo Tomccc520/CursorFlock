@@ -197,3 +197,53 @@ property('同一进度切换透明悬浮和普通视图时底色立即失效，�
   r.paint(ctx,t,light,false);
   assert.deepEqual([clears,fills],[3,2]);
 },24);
+
+property('导入混合时间戳时仅补齐缺失间隔，首帧偏移不会重复累加',int=>{
+  let t=1+int(50000);
+  const events=[{type:'start',t}],expected=[t];
+  for(let i=0;i<40;i++){
+    const explicit=i>0&&int(2);
+    t+=explicit?int(5000):1300;
+    events.push(explicit?{type:'progress',t}:{type:'progress'});
+    expected.push(t);
+  }
+  const log=T.read(events.map(e=>JSON.stringify(e)).join('\n'));
+  assert.deepEqual(log.frames.map(f=>f.t),expected);
+  assert.deepEqual(T.read(log.lines.join('\n')).lines,log.lines);
+});
+
+property('同毫秒图层按写入顺序回溯，精华版不能误跳至相邻保留帧',int=>{
+  const log=T.create(),layers=[];
+  T.append(log,{type:'start',t:0});
+  let t=0;
+  for(let i=1;i<=130;i++){
+    const layer=int(3)>0;
+    if(layer)layers.unshift(i);
+    const f=T.append(log,{type:'progress',t:t+=int(2),...layer?{layer_name:'素材'+i,image}:{}});
+    assert.equal(f.layerIndex,layers[0]);
+  }
+  const history=[];
+  for(let i=log.frames.at(-1).layerIndex;i!=null;i=log.frames[i].previousLayer){
+    assert.ok(history.length<layers.length);
+    history.push(i);
+  }
+  assert.deepEqual(history,layers);
+  for(const pace of ['real','guide','15','30','60']){
+    const reel=T.reelFor(log,pace);
+    for(let i=-1;i<=log.frames.length;i++)
+      assert.equal(T.sourceFrame(reel,i),reel.frames.find(f=>f.sourceIndex===i));
+  }
+});
+
+property('短行复用与长行回退均按实际 UTF-8 字节加换行计费，越限拒收不留半帧',int=>{
+  const log=T.create();
+  for(const length of [1,400,1300,1320,1365,1366,5000,int(2500)]){
+    const message=['中','a','🙂','\n','\ud800'][int(5)].repeat(length);
+    T.append(log,{type:log.frames.length?'progress':'start',t:0,message});
+    assert.equal(log.bytes,Buffer.byteLength(log.lines.join('\n')+'\n'));
+  }
+  log.bytes=T.maxBytes-1;
+  const before=JSON.stringify(log);
+  assert.throws(()=>T.append(log,{type:'done',t:1}),/超出/);
+  assert.equal(JSON.stringify(log),before);
+});

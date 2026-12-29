@@ -197,37 +197,27 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             let attr=try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
             guard attr.isRegularFile==true, let bytes=attr.fileSize,bytes<=maxBytes else {report("请选择 32 MB 内的普通文件");return}
             let ext=url.pathExtension.lowercased()
-            // 只在播放器解析本地文本图纸，不向 CAD 软件发送编辑指令。
-            if ext=="dxf", showWindow {
-                guard bytes<=8*1024*1024 else { report("DXF 图纸不能超过 8 MB");return }
-                let text=try String(contentsOf:url,encoding:.utf8)
+            // 先识别 Figma 清单，再处理剪辑草稿。只向固定入口传入本地文件数据。
+            if showWindow && ["dxf","pptx","json"].contains(ext) {
+                let design = ext=="pptx" || url.lastPathComponent.lowercased().hasSuffix(".flockfig.json")
+                let text:String, route:String
+                if ext=="dxf" {
+                    guard bytes<=8*1024*1024 else { report("DXF 图纸不能超过 8 MB");return }
+                    text=try String(contentsOf:url,encoding:.utf8)
+                    route="openDxf(text,name,count)"
+                } else {
+                    guard design || bytes<=16*1024*1024 else { report("时间轴文件不能超过 16 MB");return }
+                    let data=try Data(contentsOf:url)
+                    text=ext=="pptx" ? data.base64EncodedString() : String(decoding:data,as:UTF8.self)
+                    route=design ? "openDesign(text,name,count)" : "cutPanel.open(text,name,count)"
+                }
                 stop()
-                call("openDxf(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
+                call(route,["text":text,"name":url.lastPathComponent,"count":count])
                 return
             }
-            // PPTX 原始字节与 Figma 对象清单均交给离线播放器，不启动外部应用。
-            if showWindow && (ext=="pptx" || url.lastPathComponent.lowercased().hasSuffix(".flockfig.json")) {
-                let data=try Data(contentsOf:url)
-                let text=ext=="pptx" ? data.base64EncodedString() : String(decoding:data,as:UTF8.self)
+            if showWindow && (ext=="ai" || (ext=="psd" && !CommandLine.arguments.contains("--player"))) {
                 stop()
-                call("openDesign(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
-                return
-            }
-            if ext=="json", showWindow {
-                guard bytes<=16*1024*1024 else { report("时间轴文件不能超过 16 MB");return }
-                let text=String(decoding:try Data(contentsOf:url),as:UTF8.self)
-                stop()
-                call("cutPanel.open(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
-                return
-            }
-            if ext=="ai", showWindow {
-                stop()
-                photoshop(url.path,count:count>0 ? count : 48,team:true,illustrator:true)
-                return
-            }
-            if ext=="psd", showWindow, !CommandLine.arguments.contains("--player") {
-                stop()
-                photoshop(url.path,count:count>0 ? count : 48,team:true)
+                photoshop(url.path,count:count>0 ? count : 48,team:true,illustrator:ext=="ai")
                 return
             }
             if let type=mime[ext] {

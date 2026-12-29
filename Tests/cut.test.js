@@ -64,3 +64,31 @@ test('示例有五轨，进度归零只遮片段，完整回放后清空悬浮�
   Cut.paint(p,Cut.plan(draft),1,15000,{},'reveal');
   assert.equal(clears,3);assert.equal(blocks,21);
 });
+
+/** 参照旧版全轨扫描，先取各轨第一项，再依次补位。独立计算轨迹和选框。 */
+function reference(rows,q,w,h,duration){
+  const tracks=rows.map(row=>row.clips.filter(c=>c.begin<=q&&q<c.begin+c.span).map(c=>{
+    const f=(q-c.begin)/c.span,x=c.x*w,y=row.y*h,b=(c.right-c.x)*w,d=row.h*h,cy=y+d*.66;
+    return {id:row.index,role:row.role,active:true,working:true,f,x:x+b*f,y:cy,
+      previous:[x+b*Math.max(0,f-75/(duration*c.span)),cy],area:[x,y,b,d],box:[x,y,b*f,d]};
+  }));
+  return tracks.flatMap(a=>a.slice(0,1)).concat(tracks.flatMap(a=>a.slice(1))).slice(0,8);
+}
+
+property('密集轨道、重叠起点和任意回拖时，前八个主指针与全量扫描逐字段相同',(int,i)=>{
+  const n=i===0?1:1+int(20);
+  const src=load(Array.from({length:n},()=>({type:['video','text','audio'][int(3)],
+    segments:Array.from({length:i===0?5000:1+int(140)},()=>part(int(100),1+int(300)))})));
+  for(const row of src.rows){row.enabled=!i||!!int(5);row.weight=1+int(6);}
+  const rows=Cut.plan(src),w=100+int(5000),h=100+int(1600),ms=[15000,30000,60000][int(3)];
+  const probes=[0,1,.95,.5,int(10001)/10000];
+  for(const {clips} of rows){
+    for(let k=0;k<clips.length;k++){
+      assert.equal(clips[k].end,clips[k].begin+clips[k].span);
+      if(k)assert.ok(clips[k].end>=clips[k-1].end);
+    }
+    const {begin,span}=clips[int(clips.length)];
+    probes.push(begin,begin+span,begin+span-Number.EPSILON);
+  }
+  for(const q of probes)assert.deepEqual(Cut.frame(rows,q,w,h,ms),reference(rows,q,w,h,ms));
+});

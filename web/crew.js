@@ -61,7 +61,7 @@ const Crew=(()=>{
     if(op==='拖动'||op==='对齐'){
       const t=op==='对齐'?ease(f/.88):f;
       const dx=Math.min(w*.4,78/W)*(1-t),dy=Math.min(h*.38,58/H)*(1-t);
-      // PS 镜头会移动。按原稿位置选定拖入方向，不在图层经过视口中心时突然换边。
+      // 按原稿位置选定拖入方向，不在图层经过视口中心时突然换边。
       const [l,b,r,s]=anchor;
       const left=x+(l+r*.5>.5?dx:-dx),top=y+(b+s*.5>.5?dy:-dy);
       return {x:left+w*.5,y:top+h*.5,box:[left,top,w,h]};
@@ -124,8 +124,8 @@ const Crew=(()=>{
       const preview=wait?preselect(name,[x,y,w,h],j.id,clock):null;
       const priorPreview=wait?preselect(name,[x,y,w,h],j.id,clock-78):null;
       let px=preview?.x??(x+w*f),py=preview?.y??(y+h*(text ? .84 : f));
-      // 压缩回放也沿播放器轨迹预选。只在抓取前接向手柄，松手后停在实际落点淡出。
-      if(view.film&&!active&&wait<.12){
+      // 所有回放在抓取前接向手柄，松手后停在实际落点淡出。
+      if(!active&&wait<.12){
         const grip=text?{x:x+w*f,y:y+h*.84}:pixelPose(name,[x,y,w,h],f,view.right,view.bottom,j.box);
         const mix=ease(wait/.12);
         px=grip.x+(px-grip.x)*mix;
@@ -136,9 +136,8 @@ const Crew=(()=>{
         }
       }
       const old=active?reveal(j,q-.012,name):f;
-      const anchor=view.film?j.box:undefined;
-      const poseAt=active&&name!=='文字'?pixelPose(name,[x,y,w,h],f,view.right,view.bottom,anchor):null;
-      const prior=poseAt?pixelPose(name,[x,y,w,h],old,view.right,view.bottom,anchor):null;
+      const poseAt=active&&name!=='文字'?pixelPose(name,[x,y,w,h],f,view.right,view.bottom,j.box):null;
+      const prior=poseAt?pixelPose(name,[x,y,w,h],old,view.right,view.bottom,j.box):null;
       const alpha=after?1-ease(after/release):1-ease((wait-.18)/.30);
       if(alpha<=0)continue;
       list.push({id:j.id,label:j.label,role:name,x:poseAt?.x??px,y:poseAt?.y??py,f,alpha,active,

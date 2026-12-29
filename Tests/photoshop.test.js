@@ -194,12 +194,21 @@ function movieSample(n){
   const plan=elements.map(({box},i)=>i?[i,0,...box].join(','):'0,1,0,0,1,1').join(';');
   return {source:{psd:true,elements,width:900,height:4000},region:'0,0,1,1;0,1#0,0,1,1#'+plan};
 }
-test('PS 对不上图层时沿用原生回放，不使用错误或缺失的像素',()=>{
-  const {source,region}=movieSample(4);
+property('PS 对不上图层时沿用原生回放，不使用错误或缺失的像素',(int,i)=>{
+  const n=i?3+int(62):4,{source,region}=movieSample(n);
+  const [meta,projection,plan]=region.split('#');
+  /** 用随机非背景图层模拟源文件和宿主坐标不匹配或序号重复。 */
+  function corrupt(field,value){
+    const rows=plan.split(';'),j=1+int(n-1),row=rows[j].split(',');
+    row[field]=value;rows[j]=row.join(',');
+    return [meta,projection,rows.join(';')].join('#');
+  }
   assert.ok(Pass.Movie.open(source,region,48));
   assert.equal(Pass.Movie.open({...source,approximate:true},region,48),null);
-  assert.equal(Pass.Movie.open(source,region.replace('1,0,0,0.25','1,0,0,0.35'),48),null);
-  assert.equal(Pass.Movie.open(source,region.replace('2,0,0,0.5','1,0,0,0.5'),48),null);
+  const shift=i?corrupt(3,-.1):region.replace('1,0,0,0.25','1,0,0,0.35');
+  const repeat=i?corrupt(0,0):region.replace('2,0,0,0.5','1,0,0,0.5');
+  assert.equal(Pass.Movie.open(source,shift,48),null);
+  assert.equal(Pass.Movie.open(source,repeat,48),null);
   assert.equal(Pass.Movie.open(source,region.split('#').slice(0,2).join('#'),48),null);
 });
 test('PS 37 层回放只准备一次，慢响应和切换窗口不会重置时间轴或漏交图层',()=>{
@@ -249,4 +258,32 @@ test('PS 回执延迟时图层保持不动，辅助光标时间继续推进且�
   film.confirm('0,0,1,1;1,1#0,0,1,1');
   assert.equal(tick(),clock+520);
   assert.ok(film.elapsed>held);
+});
+
+property('PS 任意批次与延迟回执只派发一次，等待期间两个时钟之和连续',int=>{
+  const n=2+int(63),{source,region}=movieSample(n),film=Pass.Movie.open(source,region,48);
+  const sent=[];
+  let now=0,total=0;
+  /** 覆盖慢帧、变速和停留，按独立时钟检查图层及辅助光标的时间守恒。 */
+  function tick(){
+    const dt=1+int(350),speed=[.5,1,1.5,2][int(4)],before=film.elapsed;
+    if(!film.preparing&&film.previous!=null)total+=Math.min(80,dt)*speed;
+    film.draw({draw(){}},now+=dt,{speed},mode=>sent.push(mode));
+    assert.ok(film.elapsed>=before&&film.elapsed<=film.duration);
+    assert.ok(Math.abs(film.elapsed+film.waited-total)<1e-6);
+  }
+  tick();tick();
+  assert.deepEqual(sent,['prepare']);
+  for(let done=0;done<n;){
+    const count=Math.min(n-done,1+int(8)),requests=sent.length;
+    const reply='0,0,1,1;'+done+','+count+'#0,0,1,1';
+    film.confirm(reply);
+    assert.throws(()=>film.confirm(reply));
+    for(let j=0;j<2000&&sent.length===requests;j++)tick();
+    for(let j=0,delay=int(40);j<delay;j++)tick();
+    assert.equal(sent.length,requests+1);
+    assert.equal(sent.at(-1),'player');
+    done+=count;
+  }
+  assert.equal(film.elapsed,film.duration);
 });

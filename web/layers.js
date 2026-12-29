@@ -42,7 +42,7 @@ const LayerPass=(()=>{
     const t=Math.min(1,Math.max(0,(q-job.start)/(job.end-job.start)));
     return t*t*(3-2*t);
   }
-  /** 同一计划内每个选区的持续时间相同，开始和结束均有序，二分定位完成边界。 */
+  /** 按非降结束时刻二分定位已完成的前缀，供图层和剪辑轨道共用。 */
   function completed(jobs,q){
     let lo=0,hi=jobs.length;
     while(lo<hi){

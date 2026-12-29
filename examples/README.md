@@ -22,7 +22,7 @@
 
 这两段视频由 CursorFlock 回放 DXF 生成。播放器按模型空间中的图层和线段编排顺序，无需控制 AutoCAD。户型图以毫米为单位，尺寸数字是独立文字，移动墙体后需另行修改。仅供演示。
 
-**版本提示**　v0.7.0 桌面版与新版离线体验包均支持导入 DXF。Mac 可双击 `体验户型图回放.command` 或 `体验CAD回放.command`。[支持的实体与限制](../docs/AI接入.md#cad-图层回放)
+**版本提示**　v0.7.1 桌面版与新版离线体验包均支持导入 DXF。Mac 可双击 `体验户型图回放.command` 或 `体验CAD回放.command`。[支持的实体与限制](../docs/AI接入.md#cad-图层回放)
 
 ## 03–04　Adobe 源文件
 
@@ -78,18 +78,18 @@ Windows 可把 `python3` 换成 `python`。剪映视频在 CapCut 实录上合�
 
 两段均为 CursorFlock 播放器回放。下载[离线体验包][web]，将样例拖入窗口即可重播。底栏可选 15、30 或 60 秒。详见 [AI 接入](../docs/AI接入.md)。
 
-[pptx]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-pptx-30s.mp4
-[figma]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-figma-sample-30s.mp4
-[web]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-web.zip
+[pptx]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-pptx-30s.mp4
+[figma]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-figma-sample-30s.mp4
+[web]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-web.zip
 [studio]: https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip
-[apartment]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-apartment-30s.mp4
+[apartment]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-apartment-30s.mp4
 [drawing]: https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Apartment-4K.png
-[camera]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-cad-30s.mp4
+[camera]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-cad-30s.mp4
 [scroll]: https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Scroll-22s.mp4
-[ps]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-photoshop.mp4
-[ai]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-illustrator.mp4
-[cut]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-capcut-30s.mp4
-[blend]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-blender-30s.mp4
+[ps]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-photoshop.mp4
+[ai]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-illustrator.mp4
+[cut]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-capcut-30s.mp4
+[blend]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.1/CursorFlock-0.7.1-blender-30s.mp4
 [swarm]: https://github.com/Tomccc520/CursorFlock/releases/download/v0.3.0/CursorFlock-0.3.0-demo.mp4
 
 © 2026 [Tomda](https://www.tomda.top) · [UIED技术团队](https://fsuied.com)

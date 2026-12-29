@@ -10,6 +10,8 @@
 const Timeline = (() => {
   const maxBytes = 32 * 1024 * 1024;
   const limit = 10000;
+  // 一个 UTF-16 单元最多占三个 UTF-8 字节。短行共享缓冲，避免逐事件分配字节数组。
+  const encoder=new TextEncoder(),scratch=new Uint8Array(4096);
   const demoSteps = ['分析画面','定位主体','提取文字','分离背景','组装图层'];
   const hints = ['寻找画面中明暗变化明显的区域','沿着主体边缘标记选区','框选可能的标题和文案区域','检查背景、阴影和装饰区域','将各个选区归入图层，预览拆分过程'];
   /** 将外部字段限制为短文本。 */
@@ -80,7 +82,8 @@ const Timeline = (() => {
       title:prev?.title || clean(event.title,'AI 任务',50),step,progress,agents,image,
       message:clean(event.message,terminal ? (type==='done'?'任务完成':'任务出错') : '正在处理，等待后台更新')};
     const line = JSON.stringify({...event,t});
-    const bytes = new TextEncoder().encode(line).length+1;
+    const bytes=(line.length*3<=scratch.length
+      ?encoder.encodeInto(line,scratch).written:encoder.encode(line).length)+1;
     if (log.bytes+bytes>maxBytes || log.frames.length>=limit) throw Error('记录超出 32 MB 或 10000 条事件上限');
     if (!prev) log.started=now-t;
     log.bytes+=bytes; log.frames.push(frame); log.lines.push(line);
@@ -183,6 +186,13 @@ const Timeline = (() => {
     }
     return lo;
   }
+  /** 完整回放下标即原始序号。精华版只接受精确命中，不能跳到被省略图层的前一帧。 */
+  function sourceFrame(reel,index){
+    const direct=reel.frames[index];
+    if(direct&&direct.sourceIndex===index)return direct;
+    const frame=reel.frames[indexAt(reel,index,'sourceIndex')];
+    return frame?.sourceIndex===index?frame:undefined;
+  }
   /** 空悬浮只清屏一次，重建完成即休眠。等待动效最长持续十秒。 */
   function animateLive(frame,rebuild,elapsed,pointers,view){
     if(!frame)return false;
@@ -204,7 +214,8 @@ const Timeline = (() => {
       if (!line.trim()) continue;
       let event;
       try { event=JSON.parse(line); } catch { throw Error('第 '+(log.frames.length+1)+' 条记录不是有效 JSON'); }
-      append(log,event,(log.frames.at(-1)?.t ?? -1300)+1300);
+      // append 需要绝对时钟，导入时只从上一帧的相对时刻前进一次。
+      append(log,event,log.started+(log.frames.at(-1)?.t ?? -1300)+1300);
     }
     if (!log.frames.length) throw Error('记录为空');
     return log;
@@ -215,6 +226,6 @@ const Timeline = (() => {
     return {type:p===1?'done':'demo',terminal:p===1,step,steps:demoSteps,title:'图片转 PSD',
       message:p===1?'模拟演示结束，未生成 PSD 文件':hints[step],progress:Math.floor(p*100),agents:[]};
   }
-  return {create,append,at,indexAt,animateLive,read,demo,canBuild,buildTime,rebuildDemo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
+  return {create,append,at,indexAt,sourceFrame,animateLive,read,demo,canBuild,buildTime,rebuildDemo,maxBytes,playback,needsGuide,digest,defaultPace,reelFor,isDigest};
 })();
 if (typeof module !== 'undefined') module.exports=Timeline;

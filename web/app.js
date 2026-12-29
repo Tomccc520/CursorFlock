@@ -339,7 +339,7 @@ function layerHistory(index){
     time.textContent=stamp(item.t);name.textContent=item.layerName;
     button.className=steps.childElementCount?'step done':'step active';
     button.title=item.layerName+' · '+item.message;
-    const target=mode==='review'?reel.frames.find(frame=>frame.sourceIndex===index):null;
+    const target=mode==='review'?Timeline.sourceFrame(reel,index):null;
     button.disabled=!target;
     if(target)button.onclick=()=>{setPlaying(false);seekTo(target.t);};
     button.append(time,name);steps.append(button);

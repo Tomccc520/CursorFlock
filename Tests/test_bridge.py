@@ -135,6 +135,37 @@ class RecordTests(unittest.TestCase):
             bridge.invoke("flock_rebuild",dict(image_path=source,open_player=False))
             start.assert_not_called()
 
+    def test_local_routes(self):
+        """不同源文件共享只读校验。无论请求数量如何，关闭播放器时绝不启动外部软件。"""
+        examples=Path(__file__).resolve().parents[1]/"examples"
+        cases=[("flock_design","design_path","sunclub.pptx",34),
+               ("flock_design","design_path","pace.flockfig.json",34),
+               ("flock_cut","draft_path","editor.flockcut.json",48),
+               ("flock_cad","dxf_path","apartment.dxf",34)]
+        for tool,key,name,default in cases:
+            path=examples/name
+            original=path.read_bytes()
+            with self.subTest(name=name),patch.object(bridge,"launch") as start:
+                for count in [None,1,64]+[self.rng.randint(1,64) for _ in range(10)]:
+                    args={key:str(path),"open_player":False}
+                    if count is not None:
+                        args["cursor_count"]=count
+                    info=bridge.invoke(tool,args)
+                    self.assertEqual((info["cursor_count"],info["player"]),(count or default,"not_opened"))
+                    self.assertNotIn(str(path),json.dumps(info,ensure_ascii=False))
+                start.assert_not_called()
+                start.return_value="record_only"
+                self.assertEqual(bridge.invoke(tool,{key:str(path)})["player"],"not_opened")
+                start.assert_called_once_with(path,cursors=default,collaboration=True)
+                self.assertEqual(path.read_bytes(),original)
+                start.reset_mock()
+                bad=bridge.HOME/name
+                for data in [b"",b"bad",b"{}"]:
+                    bad.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        bridge.invoke(tool,{key:str(bad)})
+                start.assert_not_called()
+
     def test_tail(self):
         """最后一行可跨任意分块边界。半行或损坏数据不能回退到上一行。"""
         path = bridge.HOME / "test.jsonl"

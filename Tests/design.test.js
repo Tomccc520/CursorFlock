@@ -66,3 +66,17 @@ test('Figma 只读导出保留栈序、隐藏状态和归一化坐标，蒙版�
   api.currentPage.selection=[];
   await assert.rejects(exportFrame(api),/Frame/);
 });
+
+require('./generate')('Figma 对象保持遮挡顺序，画框外的对象与非正尺寸不会进入回放',int=>{
+  const layers=Array.from({length:1+int(30)},(_,i)=>({
+    label:'素材'+i,box:[int(100)/100,int(100)/100,.2,.3],png:'AQID'
+  }));
+  const parse=items=>Design.figma(JSON.stringify({format:'cursorflock-figma-v1',width:960,height:540,layers:items}));
+  const items=parse(layers).pages[0].items;
+  assert.deepEqual(items.map(({label,box})=>[label,box]),layers.map(l=>[l.label,l.box]));
+  for(const box of [[1,0,.2,.3],[-1,0,.5,1],[0,1,1,1],[0,0,0,1],[0,0,1,-1]]){
+    const bad=layers.slice();
+    bad[int(layers.length)]={...layers[0],box};
+    assert.throws(()=>parse(bad),/坐标无效/);
+  }
+});

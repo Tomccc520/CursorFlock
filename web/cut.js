@@ -7,6 +7,7 @@
 'use strict';
 /** 只保留剪辑时间和轨道种类，不打开素材、字幕内容或草稿引用的其他文件。 */
 const CutTimeline=(()=>{
+  const {completed}=typeof module!=='undefined'?require('./layers'):LayerPass;
   const types=new Map([
     ['video',['视频','剪辑','#31c4bb']],['text',['文字','字幕','#ff9978']],
     ['audio',['音频','混音','#619eff']],['sticker',['贴纸','贴纸','#ef85ba']],
@@ -63,6 +64,8 @@ const CutTimeline=(()=>{
       clips.forEach((clip,j)=>{
         const stop=clips[j+1]?.begin??.95;
         clip.span=Math.max(.035,stop-clip.begin);
+        // 终点为下一起点与最短展示终点的较大值，按轨道有序，复用图层的二分定位。
+        clip.end=clip.begin+clip.span;
       });
       return {...row,y,h,clips};
     });
@@ -72,9 +75,11 @@ const CutTimeline=(()=>{
     const leads=[],extra=[];
     for(const row of rows){
       let assigned=false;
-      for(const clip of row.clips){
-        if(clip.begin>q)break;
-        if(q>=clip.begin+clip.span)continue;
+      if(leads.length===8)break;
+      for(let i=completed(row.clips,q);i<row.clips.length;i++){
+        const clip=row.clips[i];
+        // 后续轨道的首位仍优先，补位只保留最终可能显示的前缀。
+        if(clip.begin>q||(assigned&&leads.length+extra.length>=8))break;
         const x=clip.x*w,y=row.y*h,width=(clip.right-clip.x)*w,height=row.h*h;
         const f=(q-clip.begin)/clip.span;
         const prev=Math.max(0,f-75/(duration*clip.span));
@@ -115,7 +120,9 @@ const CutTimeline=(()=>{
         c.fillStyle='#20232c';c.fillRect(0,y+1,w,rh-2);
       }
       if(mode==='pointers')continue;
-      for(const [i,clip] of row.clips.entries()){
+      for(let i=0;i<row.clips.length;i++){
+        const clip=row.clips[i];
+        if(mode==='preview'&&clip.begin>q)break;
         const x=clip.x*w,r=clip.right*w;
         const f=Math.max(0,Math.min(1,(q-clip.begin)/clip.span));
         if(mode==='preview')block(c,row,x,y,(r-x)*f,rh,i);

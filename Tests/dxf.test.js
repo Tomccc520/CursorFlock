@@ -66,3 +66,25 @@ test('竖排文字沿旋转后的基线推进，不支持的镜像文字单独�
   assert.equal(im.skipped,1);
   assert.ok(Math.abs(a.x-b.x)<1e-6&&a.y>b.y);
 });
+
+require('./generate')('靠边细线选框留在画布内，跨实体定位与逐段查找一致',int=>{
+  const w=1+int(3000),h=1+int(3000);
+  const lines=[...line('右',w,0,w,h),...line('下',0,0,w,0)];
+  for(let i=0;i<30;i++)lines.push(...line('A',int(w),int(h),1+int(w),1+int(h)));
+  const im=cad.read(documentOf(lines));
+  for(const job of im.jobs){
+    const [x,y,bw,bh]=job.box;
+    assert.ok(x>=0&&y>=0&&bw>0&&bh>0&&x+bw<=1&&y+bh<=1,JSON.stringify(job.box));
+    for(const s of job.strokes){
+      for(const [a,b] of [s.a,s.b]){
+        assert.ok(a/im.width>=x-1e-12&&a/im.width<=x+bw+1e-12);
+        assert.ok(b/im.height>=y-1e-12&&b/im.height<=y+bh+1e-12);
+      }
+      for(const f of [s.end/job.length,int(10001)/10000]){
+        const p=cad.point(job,f);
+        assert.equal(p.index,job.strokes.findIndex(z=>z.end>=f*job.length));
+        assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
+      }
+    }
+  }
+});
