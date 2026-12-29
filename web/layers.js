@@ -10,7 +10,7 @@ const LayerPass=(()=>{
   /** 在下一屏进入视窗时开始框选，让新一组与上一组的工作区间重叠。 */
   function schedule(areas,spec){
     // PSD 的前后遮挡取决于图层栈，不能按屏幕位置重新排序。
-    if(areas[0]?.psd){
+    if(areas[0]?.psd||areas[0]?.objectLayer){
       const slot=spec.count/areas.length;
       return areas.map((area,id)=>({...area,id,start:(id+.24)*slot,end:(id+.76)*slot}));
     }

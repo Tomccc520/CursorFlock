@@ -16,8 +16,9 @@ function read(path){
 const html=read('web/index.html');
 const prompts=[...html.matchAll(/<p class="promptText">([^<]+)<\/p>/g)].map(m=>m[1]);
 
-test('六个场景都能直接发送，无需用户替换文件路径或参数',()=>{
-  assert.equal(prompts.length,6);
+test('九个场景都能直接发送，无需用户替换文件路径或参数',()=>{
+  assert.equal(prompts.length,9);
+  assert.match(prompts[8],/DXF.*30 秒/);
   for(const text of prompts){
     assert.match(text,/CursorFlock/);
     assert.doesNotMatch(text,/image_path|task_id|flock_|绝对路径|\{.*\}/);
@@ -28,6 +29,8 @@ test('六个场景都能直接发送，无需用户替换文件路径或参数',
   assert.match(prompts[2],/Illustrator.*不用实时跟随.*交付 .ai.*分层回放/);
   assert.match(prompts[3],/剪映.*CapCut.*可编辑草稿.*轨道.*回放/);
   assert.match(prompts[4],/Blender.*交付 .blend.*30 秒.*回放/);
+  assert.match(prompts[6],/PowerPoint.*PPTX.*30 秒/);
+  assert.match(prompts[7],/Figma.*插件.*清单/);
   assert.match(prompts[5],/Photoshop.*悬浮/);
 });
 test('项目首页和 Codex 默认提示词对应播放器的快捷入口',()=>{

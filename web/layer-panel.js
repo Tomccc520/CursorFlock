@@ -10,7 +10,7 @@ class LayerPanel {
   /** 图层显隐以预览图为单位保存，切换图片时释放上一张图的缩略图。 */
   constructor(){
     this.container=document.getElementById('layerList');
-    this.hidden=new Set();this.revision=0;this.done=0;this.selected=null;
+    this.byPage=new WeakMap();this.hidden=new Set();this.revision=0;this.done=0;this.selected=null;
   }
   /** 按整图坐标裁切一个缩略图，显示框选名称与对应指针颜色。 */
   row(job){
@@ -39,7 +39,8 @@ class LayerPanel {
       if(mode==='live'||mode==='review'&&!current()?.presentation){this.selected=job;invalidate();return;}
       setPlaying(false);setFollow(true);
       const fraction=(job.end+.00001)/this.count;
-      seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));
+      const local=config.collaboration?Crew.seek(fraction):fraction;
+      seekTo(duration*((im.pageIndex||0)+local)/(im.pageCount||1));
       this.selected=job;
     };
     item.append(eye,entry);return item;
@@ -48,6 +49,11 @@ class LayerPanel {
   update(im,jobs,n,count){
     if(this.image!==im){
       this.release();this.image=im;
+      // 每页独立保存眼睛按钮的状态，退出文稿后随页面一起回收。
+      if(im.pageCount>1){
+        if(!this.byPage.has(im))this.byPage.set(im,new Set());
+        this.hidden=this.byPage.get(im);
+      }
     }
     this.count=count;
     if(this.done===n&&this.total===jobs.length)return;
@@ -60,6 +66,6 @@ class LayerPanel {
   }
   /** 离开图片时移除界面引用，不保留上一次预览的数据。 */
   release(){
-    this.image=null;this.selected=null;this.done=0;this.total=0;this.hidden.clear();this.revision++;this.container.replaceChildren();
+    this.image=null;this.selected=null;this.done=0;this.total=0;this.hidden=new Set();this.revision++;this.container.replaceChildren();
   }
 }

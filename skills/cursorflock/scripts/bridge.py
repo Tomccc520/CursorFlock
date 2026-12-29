@@ -7,6 +7,7 @@
 """
 import sys
 import base64
+import zipfile
 if sys.platform == "win32":
     import msvcrt
 else:
@@ -88,6 +89,9 @@ TOOLS = [
          collaboration=COLLABORATION,
          photoshop={"type":"boolean","description":"分层 PSD 默认在 PS 里回放，false 改为播放器内回放。普通图片不支持 true。"},
          overlay=OVERLAY, open_player={"type":"boolean","default":True,"description":"false 时普通图片只保存记录，PSD 与 AI 仅校验文件头"}),
+    tool("flock_design", "在本机播放器回放 PPTX 页面对象或 Figma 插件导出的 .flockfig.json。只读近似展示，不控制宿主，不还原编辑历史。",
+         ["design_path"],design_path={"type":"string","minLength":1,"maxLength":2048,"description":"已授权的本地 .pptx 或 .flockfig.json 绝对路径，最多 32 MB"},
+         cursor_count=COUNT,open_player={"type":"boolean","default":True,"description":"关闭时只检查文件结构，不验证视觉效果"}),
     tool("flock_cad", "只读二维文本 DXF。桌面播放器按可见图层绘制 30 秒。不会操作 CAD 或把 DWG 转换成 DXF。",
          ["dxf_path"],dxf_path={"type":"string","minLength":1,"maxLength":2048,"description":"已授权的本机 UTF-8 文本 DXF 绝对路径"},
          cursor_count=COUNT,open_player={"type":"boolean","default":True,"description":"关闭时仅检查文本格式和实体段标记"}),
@@ -314,6 +318,37 @@ def present_psd(args):
             "player":"not_opened" if status=="record_only" else status,"validation":"header_only"}
 
 
+def present_design(args):
+    """只检查演示包目录或 Figma 清单头，具体图层和图片由播放器解析。"""
+    path=Path(args["design_path"])
+    is_ppt=path.suffix.lower()==".pptx"
+    if not path.is_absolute() or not (is_ppt or path.name.lower().endswith(".flockfig.json")):
+        raise ValueError("请传入本机 PPTX 或 .flockfig.json 的绝对路径")
+    with os.fdopen(local_open(path,os.O_RDONLY),"rb") as fp:
+        info=os.fstat(fp.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=LIMIT:
+            raise ValueError("请选择 32 MB 内的本地普通文件")
+        if is_ppt:
+            try:
+                with zipfile.ZipFile(fp) as doc:
+                    names=doc.namelist()
+                    if len(names)>4096 or "ppt/presentation.xml" not in names or "ppt/_rels/presentation.xml.rels" not in names:
+                        raise ValueError("文件不含 PowerPoint 页面关系或条目过多")
+            except (zipfile.BadZipFile,NotImplementedError,UnicodeError):
+                raise ValueError("请提供未加密的 PPTX") from None
+        else:
+            try:
+                data=json.loads(fp.read(LIMIT+1).decode("utf-8-sig"))
+            except (ValueError,RecursionError):
+                raise ValueError("无法读取 Figma 对象清单") from None
+            if not isinstance(data,dict) or data.get("format")!="cursorflock-figma-v1" or not isinstance(data.get("layers"),list) or not 1<=len(data["layers"])<=256:
+                raise ValueError("请用 CursorFlock 插件导出画框")
+    count=args.get("cursor_count",34)
+    status=launch(path,cursors=count,collaboration=True) if args.get("open_player",True) else "not_opened"
+    return dict(effect="pptx_objects" if is_ppt else "figma_layers",duration=30,cursor_count=count,
+                validation="structure_only",player="not_opened" if status=="record_only" else status)
+
+
 def present_cad(args):
     """检查二维图纸的基本格式，具体几何由播放器解码。"""
     path=Path(args["dxf_path"])
@@ -429,6 +464,8 @@ def invoke(name,args):
     if name not in SCHEMAS:
         raise ValueError("未知的 CursorFlock 工具")
     validate(args,SCHEMAS[name])
+    if name=="flock_design":
+        return present_design(args)
     if name=="flock_cad":
         return present_cad(args)
     if name=="flock_blender":
@@ -552,7 +589,7 @@ def rpc(request,session):
         v=params.get("protocolVersion")
         session["version"]=v if v in VERSIONS else VERSIONS[0]
         result={"protocolVersion":session["version"],"capabilities":{"tools":{"listChanged":False}},
-                "serverInfo":{"name":"cursorflock","version":"0.6.0"}}
+                "serverInfo":{"name":"cursorflock","version":"0.7.0"}}
     elif method=="ping":
         result={}
     elif not session.get("ready"):

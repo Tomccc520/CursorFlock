@@ -10,7 +10,7 @@
 const ScrollStory=(()=>{
   /** 以单屏约 1.2 倍图宽、相邻屏重叠 18% 为基准，限制超长画布的播放长度。 */
   function layout(image){
-    if(!image?.width||image.height<image.width*2)return null;
+    if(!image?.width||image.presentationPage||image.height<image.width*2)return null;
     const count=Math.min(32,Math.ceil(1+(image.height/image.width/1.22-1)/.82));
     const visible=1/(1+.82*(count-1)),step=(1-visible)/(count-1);
     return {count,visible,step,duration:Math.min(60000,Math.max(12000,count*4400))};

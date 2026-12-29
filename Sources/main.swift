@@ -15,7 +15,7 @@ private final class PlayerWebView: WKWebView {
     /// 其他格式仍交给原有浏览器文件导入逻辑。
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         if let url = (sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL])?.first,
-           ["ai","psd","json","dxf"].contains(url.pathExtension.lowercased()), let receiveArtwork {
+           ["ai","psd","json","dxf","pptx"].contains(url.pathExtension.lowercased()), let receiveArtwork {
             evaluateJavaScript("document.getElementById('drop').hidden=true")
             receiveArtwork(url)
             return true
@@ -150,7 +150,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = (Array(mime.keys)+["json","dxf"]).compactMap{UTType(filenameExtension:$0)}
+        panel.allowedContentTypes = (Array(mime.keys)+["json","dxf","pptx"]).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { status in completionHandler(status == .OK ? panel.urls : nil) }
     }
 
@@ -176,7 +176,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
     private func pickFile(count:Int) {
         overlay.finish()
         let panel=NSOpenPanel()
-        panel.allowedContentTypes=(logTypes+Array(mime.keys)+["ai","json","dxf"]).compactMap{UTType(filenameExtension:$0)}
+        panel.allowedContentTypes=(logTypes+Array(mime.keys)+["ai","json","dxf","pptx"]).compactMap{UTType(filenameExtension:$0)}
         panel.beginSheetModal(for:window) { [weak self] result in
             if result == .OK, let url=panel.url { self?.open(url,count:count) }
         }
@@ -203,6 +203,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 let text=try String(contentsOf:url,encoding:.utf8)
                 stop()
                 call("openDxf(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
+                return
+            }
+            // PPTX 原始字节与 Figma 对象清单均交给离线播放器，不启动外部应用。
+            if showWindow && (ext=="pptx" || url.lastPathComponent.lowercased().hasSuffix(".flockfig.json")) {
+                let data=try Data(contentsOf:url)
+                let text=ext=="pptx" ? data.base64EncodedString() : String(decoding:data,as:UTF8.self)
+                stop()
+                call("openDesign(text,name,count)",["text":text,"name":url.lastPathComponent,"count":count])
                 return
             }
             if ext=="json", showWindow {

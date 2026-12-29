@@ -178,6 +178,11 @@ class Painter {
   }
   /** 绘制一帧。AI 事件仅提供真实状态，装饰性指针不会增加任务进度。 */
   draw(view){
+    // 换页发生在查找缓存之前，正播和回拖都使用页内时间。
+    if(view.image?.design&&view.rebuild!=null){
+      const page=DesignReplay.position(view.rebuild,view.image.pages.length);
+      view={...view,image:view.image.pages[page.index],rebuild:page.local};
+    }
     const {image,frame,config,clock,previous,lerp,focus,rebuild}=view;
     const c=this.c,W=this.w,H=this.h;c.clearRect(0,0,W,H);
     if(!W||!H)return;

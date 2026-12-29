@@ -58,7 +58,7 @@ select{background:#26272e;padding:0 8px;height:30px;font-size:13px;color:#ddd}
 #pace{font-size:12px;min-width:91px;background:#332d49;color:#cabaff;height:30px}
 #timing{font-size:12px;line-height:1.65;color:#aaa9b6;margin-top:10px;font-variant-numeric:tabular-nums}
 #live.hasUpdates::after{content:"";width:6px;height:6px;border-radius:50%;background:#70e7ba}
-@media(max-width:1100px){#bar:has(#pace:not([hidden])){gap:6px;padding-inline:12px}}
+@media(max-width:1100px){#bar:has(#pace:not([hidden])),#bar:has(#objectTime:not([hidden])){gap:6px;padding-inline:12px}}
 @media(max-width:540px){#bar:has(#pace:not([hidden])) #loop,#bar:has(#pace:not([hidden])) #end{display:none}}
 #summary{flex:1}
 aside{overflow-y:auto;border-left:1px solid var(--line);display:flex;flex-direction:column}
@@ -149,10 +149,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Menlo,monospace;ba
 #resetSize svg{width:15px;height:15px}
 #agentHint{font-size:12px;line-height:1.55;color:#aaa9b6;margin:8px 0}
 #count{min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
-#effect{font-size:12px;background:#332d49;color:#cabaff}
+#effect,#objectTime,#slideJump{font-size:12px;background:#332d49;color:#cabaff}
 #paper{pointer-events:none}
 @media(max-width:1020px){#bar{gap:6px;padding-inline:10px}}
-@media(max-width:540px){#bar #loop,#bar #end{display:none}#bar{padding-inline:8px}#effect{padding-inline:3px}}
+@media(max-width:540px){#bar #loop,#bar #end{display:none}#bar{padding-inline:8px}#effect,#objectTime,#slideJump{padding-inline:3px}#bar:has(#slideJump:not([hidden])) #now{display:none}}
 @media(max-height:730px){#swatches{display:none}.density{margin:10px 0 4px}.flow,.settings{padding-block:12px}.step{height:33px}label{height:30px}}
 
 .tools .textTool{width:auto;color:#d1c4ff;font-size:12px;padding-inline:10px}

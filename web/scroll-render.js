@@ -313,7 +313,7 @@ class ScrollRenderer {
     const spec=this.spec,f=ScrollStory.frame(spec,time),q=time*spec.count;
     const jobs=this.layerJobs(),done=LayerPass.completed(jobs,q),panel=this.p.panel;
     if(!this.projection)panel.update(this.image,jobs,done,spec.count);
-    const p=this.p,c=p.c,top=this.image.psd?LayerPass.camera(jobs,q,spec):f.top;
+    const p=this.p,c=p.c,top=(this.image.psd||this.image.objectLayer)?LayerPass.camera(jobs,q,spec):f.top;
     if(this.key!=='layers'){
       p.paper.c.clearRect(0,0,p.w,p.h);this.key='layers';
     }
@@ -356,7 +356,7 @@ class ScrollRenderer {
     c.restore();
     const size=p.pointerScale(config,k)*clamp(1.07-Math.sqrt(this.count)*.054,.57,1);
     const slots=LayerPass.targets(jobs,q,this.count),older=config.trails&&LayerPass.targets(jobs,q-.017,this.count);
-    const list=[],oldTop=!config.trails?0:this.image.psd?LayerPass.camera(jobs,q-.017,spec):ScrollStory.frame(spec,(q-.017)/spec.count).top;
+    const list=[],oldTop=!config.trails?0:(this.image.psd||this.image.objectLayer)?LayerPass.camera(jobs,q-.017,spec):ScrollStory.frame(spec,(q-.017)/spec.count).top;
     c.save();c.globalAlpha=1-Swarm.ease((q-spec.count+.13)/.105);
     // PSD 只为正在生成的真实图层绘制一根指针，普通图片保留分区特效。
     const limit=this.image.psd?slots.length:(config.visible??this.count);

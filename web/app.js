@@ -45,7 +45,7 @@ $('quitPlayer').onclick=()=>{
 };
 let psLayer=null;
 if(native){
-  document.querySelector('.psdHint').textContent='PSD / AI /';
+  $('import').setAttribute('aria-label','导入图片、PSD、AI、DXF、PPTX 或 Figma 图层文件');
   $('drop').textContent='松开以导入，PSD 和 AI 文件默认在对应的 Adobe 软件里回放';
 }
 /** 在副本内自动回放当前画板，跟随保持独立且默认关闭。 */
@@ -86,7 +86,7 @@ let effect='rebuild',longSample,priorSource,chosenEffect;
 let lastScrollImage=null,story=null;
 /** 图片尺寸确定后复用分屏路径，以图像比例控制时长。 */
 function layoutFor(img){
-  if(img?.dxf)return null;
+  if(img?.dxf||img?.design==='PPTX')return null;
   if(lastScrollImage!==img){lastScrollImage=img;story=ScrollStory.layout(img);}
   return story;
 }
@@ -107,6 +107,11 @@ function adjustReview(){
 /** 根据用户选择显示长图演示或普通海报步骤。 */
 function showDemo(img,layers=effect==='layers'){
   const layout=layoutFor(img);
+  if(img?.design){
+    const n=img.pages.length,i=DesignReplay.position(ms/duration,n).index;
+    const message=(img.pages[i].elements.length-1)+' 个对象 · 近似回放'+(img.skipped?' · 全稿跳过 '+img.skipped+' 项':'');
+    return {...Timeline.demo(20000*ms/duration),title:img.design+' · '+(i+1)+' / '+n,design:img.design,message};
+  }
   if(img?.dxf){
     const message=img.jobs.length+' 层 · '+img.entities+' 个实体'+(img.skipped?' · 跳过 '+img.skipped+' 个不支持的实体':' · 按图层绘制');
     return {...Timeline.demo(20000*ms/duration),title:'CAD 图层',dxf:true,message};
@@ -276,6 +281,14 @@ function updateMode(){
   $('demo').setAttribute('aria-pressed',demo);$('live').setAttribute('aria-pressed',!demo);
   $('bar').hidden=live;$('events').hidden=!live;$('onboard').hidden=!idle;
   $('pace').hidden=mode!=='review'||current()?.presentation===true;$('pace').value=pace;
+  const timed=demo&&(source.img.design||source.img.dxf);
+  $('objectTime').hidden=!timed;
+  if(timed)$('objectTime').value=String(duration/1000);
+  const pages=demo&&source.img.pages?.length||0,jump=$('slideJump');
+  jump.hidden=pages<2;
+  if(pages>1&&jump.options.length!==pages){
+    jump.replaceChildren(...Array.from({length:pages},(_,i)=>new Option('第 '+(i+1)+' 页',String(i))));
+  }
   $('liveTab').textContent=mode==='review'?'回到实时':'实时任务';
   $('review').textContent=log.frames.at(-1)?.t>60000?'精华回放':'回放';
   if(mode!=='review')snapshot={frames:[]};
@@ -288,7 +301,7 @@ function updateMode(){
   $('longSample').textContent=longSample&&source.img===longSample?'返回原图':'长图示例';
   if(demo)updateCount(demoCount);
   else if(autoAgents)updateCount(desiredCount(current()));
-  $('import').title=native?'DXF 按二维图层回放。AI 文件在 Illustrator 自动回放。PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 DXF、PSD 或图片':'导入 DXF、PSD 或图片并切换到流程演示';
+  $('import').title=native?'支持 PPTX、Figma 画框清单和 DXF。AI 文件在 Illustrator 自动回放。PSD 默认在 Photoshop 回放，按住 Shift 点击可在播放器内预览':demo?'导入 PPTX、Figma 清单、DXF、PSD 或图片':'导入 PPTX、Figma 清单、DXF、PSD 或图片并切换到流程演示';
   $('waiting').textContent=mac?'打开后台写入的任务文件，或用当前图片试试本机识别。':'打开正在写入的任务文件，或拖入已保存的记录。';
   oldKey='';lastPercent='';
   if(!demo&&recordedImage&&current()?.image===loadedURL)fileInfo(recordedImage,'任务预览');
@@ -309,6 +322,7 @@ function demo(){
 /** 等待外部任务；进入该状态不会创建演示事件。 */
 function live(){
   if(mode==='live')return;
+  designRequest++;
   mode='live';reel={frames:[]};setPlaying(false);updateMode();
 }
 /** 只有明确新建才释放上一份任务记录。 */
@@ -341,6 +355,7 @@ function sidebar(f){
     oldKey=key;$('steps').replaceChildren();$('title').textContent=f?.title||'实时任务';
     $('tag').dataset.mode=f?.type==='error'?'error':mode;
     $('tag').lastElementChild.textContent=config.collaboration&&f?.type!=='error'?(f?.psd?'PSD · 协作回放':isDemo||f?.presentation?'协作展示 · 模拟':'协作展示 · 指针示意'):f?.psd?'PSD · 可见图层':isDemo?(effect==='layers'?'分层演示 · 模拟':f.story?'长图重建 · 演示':effect==='rebuild'?'群鼠重建 · 演示':'模拟演示'):f?.presentation?(f.effect==='layers'?'分层演示 · 模拟':'成图重建 · 演示'):replay?(Timeline.isDigest(pace)?pace+' 秒精华回放':pace==='guide'?'任务回放 · 讲解':'任务回放'):!f?'等待连接':f.type==='done'?'任务完成':f.type==='error'?'任务失败':'实时任务';
+    if(f?.design)$('tag').lastElementChild.textContent=f.design+' · 对象回放';
     if(f?.dxf)$('tag').lastElementChild.textContent='DXF · 分层回放';
     if(f?.layerIndex!=null){
       layerHistory(f.layerIndex);
@@ -374,6 +389,10 @@ function desiredCount(frame){
 }
 /** 面板和预览解码由任务事件驱动，画布按屏幕刷新率绘制。 */
 function syncPanel(f){
+  if(mode==='demo'&&source.img.pages?.length>1&&!$('slideJump').hidden){
+    const index=DesignReplay.position(ms/duration,source.img.pages.length).index;
+    if($('slideJump').selectedIndex!==index)$('slideJump').selectedIndex=index;
+  }
   const layers=mode==='demo'?effect==='layers':(config.collaboration||f?.effect==='layers')&&Timeline.canBuild(f);
   $('steps').hidden=layers;$('layerStack').hidden=!layers;
   sidebar(mode==='review'&&f?.presentation?{...showDemo(recordedImage,layers),effect:f.effect,presentation:true}:f);
@@ -456,7 +475,27 @@ function tick(now){
   else adaptive.rest();
 }
 /** 文件自带的真实图层使用专用回放，不调用图像分块和系统识别。 */
-function hasLayers(img){return !!(img.psd||img.dxf);}
+function hasLayers(img){return !!(img.psd||img.dxf||img.design);}
+let designRequest=0;
+/** 只提交最近一次打开的文档，忽略过期的解压和图片解码结果。 */
+async function openDesign(input,name,count){
+  const token=++designRequest;
+  try{
+    const file=typeof input!=='string';
+    if(file&&input.size>DesignReplay.limit)throw Error('请选择 32 MB 内的设计文件');
+    notice('正在读取本机设计对象…');
+    const data=/\.pptx$/i.test(name)
+      ?await Pptx.parse(file?new Uint8Array(await input.arrayBuffer()):DesignReplay.binary(input))
+      :DesignReplay.figma(file?await input.text():input);
+    if(token!==designRequest)return;
+    const doc=await DesignReplay.build(data);
+    if(token!==designRequest)return;
+    disconnect();
+    demoCount=Number.isInteger(count)&&count>=1&&count<=64?count:34;
+    setCrew(true,false);setSource(doc,name);demo();
+    notice(doc.design+' · '+doc.pages.length+' 页 · '+doc.pages.reduce((n,p)=>n+p.elements.length-1,0)+' 个对象');
+  }catch(error){if(token===designRequest)importFailure(name,error);}
+}
 /** 导入二维 CAD 线稿，切换到按轨迹绘制的协作模式。 */
 function openDxf(text,name,count){
   try{
@@ -467,6 +506,7 @@ function openDxf(text,name,count){
 }
 /** 首次导入长图优先显示分层，用户手选效果后保留选择。 */
 function setSource(img,name){
+  designRequest++;
   priorSource=null;source={img,name};selectedImage=!hasLayers(img);
   effect=hasLayers(img)?'layers':chosenEffect??(ScrollStory.layout(img)?'layers':'rebuild');
   $('effect').value=effect;setFollow(true);
@@ -656,7 +696,7 @@ function save(){
 function focusMode(){document.body.classList.toggle('focus');screenPainter.resize();invalidate();}
 /** PSD 导入失败时暂停旧演示，避免用户把样例动画误认为本次结果。 */
 function importFailure(name,error){
-  if(/\.(psd|dxf)$/i.test(name)){
+  if(/\.(psd|dxf|pptx|flockfig\.json)$/i.test(name)){
     if(mode!=='live')setPlaying(false);
     native?.postMessage({action:'restorePlayer'});
   }
@@ -664,6 +704,9 @@ function importFailure(name,error){
 }
 /** 统一处理拖放及粘贴的文件。 */
 function handleFile(file){
+  designRequest++;
+  if(/\.(pptx|flockfig\.json)$/i.test(file?.name))return openDesign(file,file.name);
+  if(/\.(ppt|fig)$/i.test(file?.name))return notice('请使用 .pptx 或 Figma 插件导出的 .flockfig.json');
   if(/\.json$/i.test(file?.name))return cutPanel.file(file);
   if(/\.dwg$/i.test(file?.name))return notice('请从 CAD 导出文本 DXF 后再导入');
   if(/\.ai$/i.test(file?.name))return notice('请用桌面版的导入按钮选择 .ai，在 Illustrator 中自动回放');
@@ -698,11 +741,12 @@ $('screen').addEventListener('click',event=>{
   if(!spec||!nav||event.offsetX<nav.x-8||event.offsetX>nav.x+nav.w+8||event.offsetY<nav.y||event.offsetY>nav.y+nav.h)return;
   const n=clamp(Math.round(((event.offsetY-nav.y)/nav.h-spec.visible/2)/spec.step),0,spec.count-1);
   const column=screenPainter.column;
-  if(column.image.psd){
+  if(column.image.psd||column.image.objectLayer){
     const center=n*spec.step+spec.visible/2;
     const nearest=column.layerJobs().reduce((best,job)=>Math.abs(job.box[1]+job.box[3]/2-center)<Math.abs(best.box[1]+best.box[3]/2-center)?job:best);
     const fraction=(nearest.end+.00001)/spec.count;
-    seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));return;
+    const local=config.collaboration?Crew.seek(fraction):fraction;
+    seekTo(duration*((column.image.pageIndex||0)+local)/(column.image.pageCount||1));return;
   }
   const fraction=(n+.54)/spec.count;
   seekTo(duration*(config.collaboration?Crew.seek(fraction):fraction));
@@ -750,6 +794,7 @@ async function copyGuideText(button,source,suffix=''){
 }
 /** 根据场景显示一条可直接发给 AI 的提示词。 */
 function guidePanel(id){
+  $('tryLong').textContent=['slides','figmaGuide','drawing'].includes(id)?'导入文件':'先看示例';
   clearCopyState($('copyPrompt'));
   for(const item of document.querySelectorAll('.guideNav button')){
     const selected=item.dataset.panel===id;
@@ -775,6 +820,7 @@ $('close').onclick=()=>$('help').close();
 $('tryImport').onclick=()=>{$('help').close();$('import').click();};
 $('tryLong').onclick=()=>{
   $('help').close();
+  if(!$('slides').hidden||!$('figmaGuide').hidden||!$('drawing').hidden){$('import').click();return;}
   if(priorSource){effect='layers';$('effect').value=effect;setFollow(true);demo();}
   else $('longSample').click();
 };
@@ -794,6 +840,22 @@ $('choose').onclick=$('attach').onclick=choose;
 $('record').onclick=()=>{$('help').close();choose();};
 $('newtask').onclick=newTask;$('vision').onclick=analyze;$('save').onclick=save;$('review').onclick=()=>review();
 $('pace').onchange=changePace;
+/** 调整总时长，保持当前页面、完成比例和暂停状态。 */
+$('objectTime').onchange=()=>{
+  const seconds=Number($('objectTime').value),doc=source.img;
+  if(mode!=='demo'||!(doc.dxf||doc.design)||![15,30,60].includes(seconds))return;
+  const progress=ms/duration;
+  duration=doc.duration=seconds*1000;
+  if(doc.pages)for(const page of doc.pages)page.duration=duration/doc.pages.length;
+  $('end').textContent=stamp(duration);
+  seekTo(progress*duration);
+};
+/** 从所选页面的起点继续播放，避免停在空白首帧。 */
+$('slideJump').onchange=()=>{
+  const pages=source.img.pages,index=$('slideJump').selectedIndex;
+  if(mode!=='demo'||!pages||index<0||index>=pages.length)return;
+  seekTo(duration*index/pages.length);setPlaying(true);
+};
 $('effect').onchange=()=>{
   chosenEffect=effect=$('effect').value;
   if(effect==='rebuild')setCrew(false,false);
@@ -867,6 +929,7 @@ win?.addEventListener('message',event=>{
     case 'receive':window.Flock.receive(m.text,m.reset,m.reset);break;
     case 'finishCrew':window.Flock.psFrame('','',0);break;
     case 'endDrop':$('drop').hidden=true;break;
+    case 'design':openDesign(m.text,m.name,m.count);break;
     case 'dxf':openDxf(m.text,m.name,m.count);break;
     case 'image':window.Flock.openImage(m.data,m.name,false,m.count);break;
     case 'fail':window.Flock.fail(m.message);break;

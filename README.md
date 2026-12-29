@@ -2,9 +2,9 @@
 
 *Turn AI Work into Visual Stories.*
 
-**v0.6.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-mac-arm64.zip)
+**v0.7.0**　[Windows x64 预览版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-windows-x64.zip) · [macOS Apple 芯片版](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-mac-arm64.zip)
 
-**[浏览 10 个案例与 8 段视频](examples/README.md)** · [下载离线体验包](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Web.zip) · [PSD、AI、Blender 和剪辑素材](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip)
+**[浏览 12 个案例与 10 段视频](examples/README.md)** · [Gitee 镜像](https://gitee.com/tomdac/CursorFlock) · [下载离线体验包](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-web.zip) · [PSD、AI、Blender 和剪辑素材](https://github.com/Tomccc520/CursorFlock/releases/download/examples-v1/CursorFlock-Examples-Studio.zip)
 
 **AI 负责制作真实源文件，CursorFlock 负责把制作过程可视化。**
 
@@ -14,7 +14,9 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 | --- | --- | --- |
 | [![户型图](examples/previews/apartment.jpg)](examples/README.md) | [![分层海报](examples/previews/photoshop.jpg)](examples/README.md) | [![复古相机](examples/previews/blender.jpg)](examples/README.md) |
 
-**试试 CAD 回放**　解压离线体验包，打开 `web/index.html`，拖入 `examples/apartment.dxf` 或 `examples/camera.dxf`。Windows 和 Mac 均无需安装 CAD。v0.6.0 桌面包尚不支持 DXF，请用体验包或当前源码。
+**试试 CAD 回放**　打开桌面版或解压离线体验包后打开 `web/index.html`，拖入 `examples/apartment.dxf` 或 `examples/camera.dxf`。Windows 和 Mac 均无需安装 CAD。播放器按图层绘制二维线稿，无法直接读取 DWG。
+
+**新版演示 · 每段 30 秒**　[CAD 住宅户型图](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-apartment-30s.mp4) · [CAD 相机](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-cad-30s.mp4) · [PowerPoint](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-pptx-30s.mp4) · [Figma 模拟画框](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-figma-sample-30s.mp4)
 
 比如做一张分层海报，AI 调用支持 PSD 的设计工具制作并保存可编辑的源文件。每当 AI 完成背景、放入商品或排好标题，就把进度、预览图和选区发给 CursorFlock。你能看到鼠标群跟着这些步骤在画布上工作，完成后还能回放。
 
@@ -24,17 +26,25 @@ CursorFlock 是一款开源的 AI 工作过程播放器。你可以在 Windows�
 
 ![CursorFlock 支持 Windows 和 macOS，可演示来自各类 AI 工具的图片](docs/AI工具与平台.png)
 
-### v0.6.0 使用提示
+### v0.7.0 使用提示
 
-[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.6.0/CursorFlock-0.6.0-photoshop.mp4)
+[Illustrator 对象回放](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-illustrator.mp4) · [剪映 / CapCut 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-capcut-30s.mp4) · [Blender 30 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-blender-30s.mp4) · [Photoshop 10 秒](https://github.com/Tomccc520/CursorFlock/releases/download/v0.7.0/CursorFlock-0.7.0-photoshop.mp4)
 
-- **新增三种回放**　Illustrator 使用演示副本，剪映 / CapCut 根据轨道时间定位，Blender 在独立窗口装配模型。打开「AI 提示词」可直接复制对应的请求。
+- **新增文件回放**　DXF、PPTX 和 Figma 图层清单都能在播放器中打开。底栏可选整份播放 15、30 或 60 秒，切换时保留进度。多页 PPT 可直接选页，逐页记住隐藏的对象。点「AI 提示词」复制对应请求。
 
 - **PS 协作回放**　主指针按图层分工，粉色对齐虚线跟随操作点。辅助指针沿弧线移动，等待 PS 确认时仍会活动。右侧「选区边框」控制对齐线，「移动轨迹」控制彩色拖尾。
 - **更新提醒**　从 v0.5.0 开始，正常打开 Mac 或 Windows 播放器时，每 24 小时最多自动查询一次本项目的 GitHub 正式版。右下角会显示「新版 v…」，点开可前往发布页。点击「检查更新」可手动查询，也可在面板里关闭自动检查。v0.4.0 及更早版本请先从上方链接手动更新一次。
 - **本地处理**　检查只请求公开版本信息，不上传图片、PSD 或任务记录，不自动下载或安装。浏览器版及命令行启动的演示不自动检查更新。断网仍可播放。
 
 演示视频展示回放效果。剪映视频在 CapCut 实录上合成光标与轨道揭开动画，Blender 视频用窗口实录与逐帧渲染的三维视口合成。两者都未录制 AI 的实际输入。PS 视频使用 37 层示例 PSD 和 Photoshop 回传的图层数据。回放时请保持 Photoshop 在前台，切回同一演示文档可以继续播放。
+
+## PowerPoint 和 Figma 对象回放
+
+拖入 [PPTX 样例](examples/sunclub.pptx) 或 [Figma 格式模拟样例](examples/pace.flockfig.json)，默认播放 30 秒。打开新版桌面端或使用离线体验包中的 `web/index.html` 均可。
+
+- PowerPoint 按实际页序和对象位置近似展示文字、基本图形和图片，不还原原生动画。
+- Figma 在桌面版导入[本地开发插件](Tools/figma/manifest.json)，选中一个画框导出 `.flockfig.json`。模拟样例用于验证图层协议，插件尚待官方客户端实测。
+- 两者均在 CursorFlock 播放器内回放。详见 [AI 提示词和导出步骤](docs/AI接入.md)。
 
 ## Blender 对象装配回放
 
@@ -147,15 +157,17 @@ AI 使用自己的设计工具制作和交付文件。CursorFlock 的 **PS 跟�
 
 ## Windows 与 Mac 快速上手
 
-**直接体验**　下载 [v0.6.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.6.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
+**直接体验**　下载 [v0.7.0 桌面工具包](https://github.com/Tomccc520/CursorFlock/releases/tag/v0.7.0)，完整解压后按下表打开。只想在浏览器中体验，可以打开 `web/index.html`。下载[源码](https://github.com/Tomccc520/CursorFlock/archive/refs/heads/main.zip)后使用跨应用悬浮需要先[构建桌面版](#本地构建与验证)。
 
-PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。AI 文件请使用 Illustrator 桌面回放，剪映请使用轨道回放。Blender 工程请使用独立回放脚本。当前暂不解析 CAD 工程。
+PSD 预览支持 32 MB 内的 RGB 8 位文件，至少两个可见像素层。支持普通透明度、像素蒙版和分组展开。文字和智能对象使用文件中保存的像素。组蒙版、矢量蒙版、剪贴和调整层等可能跳过，混合模式、图层样式及组透明度可能与 Photoshop 不同。过大的图层会提示分组导出。AI 文件请使用 Illustrator 桌面回放，剪映请使用轨道回放。Blender 工程请使用独立回放脚本。CAD 支持 8 MB 内的 UTF-8 文本 DXF。PPTX 和 Figma 插件清单的上限为 32 MB。
 
 桌面版右上角 **×** 关闭播放器。悬浮画布旁的 **×** 关闭悬浮并返回播放器，设置条也可直接关闭软件。浏览器里 **×** 停止播放，关闭标签页使用 ⌘W 或 Ctrl+W。
 
 | 要做什么 | Windows 10/11 x64 预览版 | macOS 13+ Apple 芯片版 |
 | --- | --- | --- |
 | 打开播放器 | `Start.cmd` 或 `dist/Windows/CursorFlock.exe` | `体验群鼠重建.command` 或 `dist/CursorFlock.app` |
+| CAD 示例 | 拖入 `examples/apartment.dxf` | `体验户型图回放.command` |
+| PPTX / Figma 示例 | 拖入 `examples/sunclub.pptx` 或 `examples/pace.flockfig.json` | 同左 |
 | 剪映轨道示例 | `Cut-Replay.cmd` | `体验剪映回放.command` |
 | Blender 装配示例 | `Blender-Replay.cmd` | `体验Blender回放.command` |
 | 从空白生成五屏长图 | `Long-Image.cmd` | `体验长图跟随.command` |

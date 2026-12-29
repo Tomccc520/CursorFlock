@@ -20,7 +20,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 38 38" width="36" height="36" aria-hidden="true"><path fill="#b49aff" d="M2 3L26 12L15 16L11 27Z"/><path fill="#67e1ce" d="M18 19L36 25L27 28L24 36Z"/><path fill="#ff956b" d="M24 2L37 6L31 9L29 14Z"/></svg><span>CursorFlock<small lang="zh-CN">让 AI 的工作过程看得见。</small></span></div>
   <nav><button id="demo" aria-pressed="true"><i data-icon="movie"></i>流程演示</button><button id="live" aria-pressed="false"><i data-icon="signal"></i><span id="liveTab">实时任务</span></button></nav>
-  <div class="actions"><button id="guide" class="minor" aria-label="AI 提示词" title="复制提示词，发给 AI"><i class="brandStack" aria-hidden="true"><img src="brands/openai.svg" alt=""><img src="brands/claude.svg" alt=""><img src="brands/gemini.svg" alt=""></i><span>AI 提示词</span></button><button id="import" class="primary"><i data-icon="upload"></i>导入<span class="psdHint">PSD /</span>图片</button><button id="quitPlayer" class="minor" title="关闭 CursorFlock" aria-label="关闭 CursorFlock"><i data-icon="x"></i></button></div>
+  <div class="actions"><button id="guide" class="minor" aria-label="AI 提示词" title="复制提示词，发给 AI"><i class="brandStack" aria-hidden="true"><img src="brands/openai.svg" alt=""><img src="brands/claude.svg" alt=""><img src="brands/gemini.svg" alt=""></i><span>AI 提示词</span></button><button id="import" class="primary"><i data-icon="upload"></i>导入<span class="psdHint">设计</span>文件</button><button id="quitPlayer" class="minor" title="关闭 CursorFlock" aria-label="关闭 CursorFlock"><i data-icon="x"></i></button></div>
 </header>
 <main>
 <section class="workspace">
@@ -56,6 +56,10 @@
     <select id="effect" aria-label="演示效果" title="切换演示效果">
       <option value="rebuild">群鼠重建</option><option value="layers">分层演示</option>
     </select>
+    <select id="objectTime" aria-label="整份回放时长" title="按 1× 速度播放的总时长" hidden>
+      <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option>
+    </select>
+    <select id="slideJump" aria-label="跳到幻灯片" title="从所选页开始回放" hidden></select>
     <select id="pace" hidden aria-label="回放方式" title="切换回放长度，保留完整记录">
       <option value="real">原始计时</option><option value="guide">讲解节奏</option>
       <option value="15">15 秒精华</option><option value="30">30 秒精华</option><option value="60">60 秒精华</option>
@@ -133,6 +137,9 @@
     <button aria-pressed="false" data-panel="editing">剪映回放</button>
     <button aria-pressed="false" data-panel="modeling">Blender</button>
     <button aria-pressed="false" data-panel="floating">PS 跟随</button>
+    <button aria-pressed="false" data-panel="drawing">CAD</button>
+    <button aria-pressed="false" data-panel="slides">PPT</button>
+    <button aria-pressed="false" data-panel="figmaGuide">Figma</button>
   </div>
   <div class="promptBox" aria-live="polite">
     <section id="images"><p class="promptText">用 CursorFlock 从空白开始演示这张图。让 40 个鼠标边框选边生成图层，长图自动向下滚动。直接播放，给我回放文件。</p><p class="promptHint">普通图片按区域模拟。要看真实图层，请直接拖入 PSD 原件。</p></section>
@@ -141,6 +148,9 @@
     <section id="editing" hidden><p class="promptText">帮我用剪映或 CapCut 完成剪辑，交付可编辑草稿。制作时不用展示，完成后用 CursorFlock 按实际视频、字幕和音频轨道做 15 秒鼠标群回放。</p><p class="promptHint">需制作工具提供可读草稿或时间清单。点击「剪映回放」导入，校准顺序后框选时间轴。</p></section>
     <section id="modeling" hidden><p class="promptText">帮我用 Blender 制作可编辑的 3D 产品模型，机身、镜头和按钮分别建模。完成后交付 .blend，再用 CursorFlock 在 Blender 里做 30 秒鼠标群装配回放。</p><p class="promptHint">需要本机 Blender 和 CursorFlock MCP。独立窗口按对象装配，不改动原件。左上角按钮可停止或重播。</p></section>
     <section id="floating" hidden><p class="promptText">连接 Photoshop，参考这张图制作可编辑的分层详情页，标题和正文保留文字图层。制作时开启 CursorFlock 协作展示，悬浮跟随当前图层，主鼠标分别对准元素，辅助鼠标分散在工作区，结束后关闭展示并交付 PSD。</p><p class="promptHint">需 AI 能操作本机 PS 并调用 MCP。也可手动点「PS 跟随」。已有 PSD 选「PS 回放」。</p></section>
+    <section id="slides" hidden><p class="promptText">帮我制作一份可编辑的 PowerPoint，标题、图形、图片分别保留。完成后交付 PPTX，再用 CursorFlock 做 30 秒逐页对象回放。</p><p class="promptHint">拖入 .pptx，播放器近似展示文字、基本图形和内嵌图片，不播放原生动画。</p></section>
+    <section id="figmaGuide" hidden><p class="promptText">在 Figma 制作可编辑的界面并交付设计稿。用 CursorFlock 插件导出选中画框的图层清单，再做 30 秒回放。无法调用插件时请告诉我如何导出。</p><p class="promptHint">导入 Tools/figma/manifest.json 开发插件。选一个画框运行，保存 .flockfig.json 后拖入播放器。</p></section>
+    <section id="drawing" hidden><p class="promptText">帮我制作一张二维相机正视图，镜头、取景器、按钮和机身独立分层，交付可编辑 DXF，完成后用 CursorFlock 做 30 秒鼠标群回放。</p><p class="promptHint">拖入 UTF-8 文本 DXF 即可在播放器里分层绘制。DWG 请先另存为 DXF。</p></section>
     <div class="guideButtons">
       <button id="tryLong" class="minor">先看示例</button>
       <button id="copyPrompt" class="primary"><i data-icon="copy"></i><span aria-live="polite">复制提示词</span></button>
@@ -199,8 +209,8 @@
   <small>只读本机明文 draft_info.json、draft_content.json 或 .flockcut.json。预览只展示时间块，不含画面或声音。</small>
   <input id="cutInput" type="file" accept=".json" hidden>
 </dialog>
-<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd,.dxf" id="imagefile" hidden>
+<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd,.dxf,.pptx,.json" id="imagefile" hidden>
 <input type="file" id="logfile" accept=".jsonl,.ndjson,.flock" hidden>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/psd-reader.js"></script><script src="dxf.js"></script><script src="psd.js"></script><script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="crew.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="photoshop.js"></script><script src="updates.js"></script><script src="cut.js"></script><script src="cut-panel.js"></script><script src="app.js"></script>
+<script src="vendor/psd-reader.js"></script><script src="pptx.js"></script><script src="design.js"></script><script src="dxf.js"></script><script src="psd.js"></script><script src="poster.js"></script><script src="timeline.js"></script><script src="swarm.js"></script><script src="rebuild.js"></script><script src="scroll.js"></script><script src="layers.js"></script><script src="layer-panel.js"></script><script src="crew.js"></script><script src="scroll-render.js"></script><script src="render.js"></script><script src="adaptive.js"></script><script src="photoshop.js"></script><script src="updates.js"></script><script src="cut.js"></script><script src="cut-panel.js"></script><script src="app.js"></script>
 </body></html>

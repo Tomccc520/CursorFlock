@@ -30,8 +30,16 @@ async function invoke(client,name,args,fail=false){
 }
 const a=await connect(), b=await connect();
 try {
-  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild','flock_cad','flock_blender','flock_cut']);
+  assert.deepEqual((await a.listTools()).tools.map(x=>x.name),['flock_start','flock_update','flock_finish','flock_status','flock_open','flock_rebuild','flock_design','flock_cad','flock_blender','flock_cut']);
   await a.ping();
+  for(const [file,effect] of [['sunclub.pptx','pptx_objects'],['pace.flockfig.json','figma_layers']]){
+    const doc=await invoke(a,'flock_design',{design_path:resolve('examples',file),open_player:false});
+    assert.deepEqual([doc.effect,doc.duration,doc.cursor_count,doc.player],[effect,30,34,'not_opened']);
+  }
+  const broken=resolve(workspace,'bad.pptx');
+  await writeFile(broken,'not a package');
+  for(const path of [broken,resolve('examples/editor.flockcut.json'),'example.fig'])
+    await invoke(a,'flock_design',{design_path:path},true);
   const cad=await invoke(a,'flock_cad',{dxf_path:resolve('examples/camera.dxf')});
   assert.deepEqual([cad.effect,cad.duration,cad.player],['cad_layers',30,'not_opened']);
   await invoke(a,'flock_cad',{dxf_path:resolve('drawing.dwg')},true);

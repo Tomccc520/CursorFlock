@@ -67,6 +67,6 @@ test('桌面包、MCP 服务与 README 下载地址使用同一版本',()=>{
   assert.ok(source('Resources/Info.plist').includes('CFBundleShortVersionString</key><string>'+version+'</string>'));
   assert.ok(source('Windows/app.manifest').includes('version="'+version+'.0"'));
   assert.ok(source('skills/cursorflock/scripts/bridge.py').includes('"version":"'+version+'"'));
-  for(const name of ['windows-x64.zip','mac-arm64.zip','photoshop.mp4','illustrator.mp4','blender-30s.mp4','capcut-30s.mp4'])
+  for(const name of ['windows-x64.zip','mac-arm64.zip','photoshop.mp4','illustrator.mp4','blender-30s.mp4','capcut-30s.mp4','web.zip','pptx-30s.mp4','figma-sample-30s.mp4','apartment-30s.mp4','cad-30s.mp4'])
     assert.ok(source('README.md').includes('/releases/download/v'+version+'/CursorFlock-'+version+'-'+name));
 });
